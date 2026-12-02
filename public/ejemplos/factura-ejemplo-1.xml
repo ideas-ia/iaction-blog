@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!-- Documento ficticio de ejemplo para la demo de iaction: empresas y RUT inventados, sin timbre ni firma. -->
+<DTE version="1.0" xmlns="http://www.sii.cl/SiiDte">
+  <Documento ID="F4512T33">
+    <Encabezado>
+      <IdDoc>
+        <TipoDTE>33</TipoDTE>
+        <Folio>4512</Folio>
+        <FchEmis>2026-11-14</FchEmis>
+        <FmaPago>2</FmaPago>
+        <TermPagoGlosa>30 días</TermPagoGlosa>
+      </IdDoc>
+      <Emisor>
+        <RUTEmisor>76354771-K</RUTEmisor>
+        <RznSoc>COMERCIAL LOS ANDES SPA</RznSoc>
+        <GiroEmis>Venta de artículos de oficina</GiroEmis>
+        <Telefono>22 345 6789</Telefono>
+        <DirOrigen>Av. Providencia 1234, Of. 501</DirOrigen>
+        <CmnaOrigen>Providencia</CmnaOrigen>
+        <CiudadOrigen>Santiago</CiudadOrigen>
+      </Emisor>
+      <Receptor>
+        <RUTRecep>77123456-9</RUTRecep>
+        <RznSocRecep>Distribuidora Sur Ltda.</RznSocRecep>
+        <GiroRecep>Distribución mayorista</GiroRecep>
+        <DirRecep>Los Carrera 455</DirRecep>
+        <CmnaRecep>Concepción</CmnaRecep>
+        <CiudadRecep>Concepción</CiudadRecep>
+      </Receptor>
+      <Totales>
+        <MntNeto>484980</MntNeto>
+        <TasaIVA>19</TasaIVA>
+        <IVA>92146</IVA>
+        <MntTotal>577126</MntTotal>
+      </Totales>
+    </Encabezado>
+    <Detalle>
+      <NroLinDet>1</NroLinDet>
+      <NmbItem>Resma papel carta 75 g</NmbItem>
+      <QtyItem>10</QtyItem>
+      <PrcItem>4500</PrcItem>
+      <MontoItem>45000</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>2</NroLinDet>
+      <NmbItem>Silla ergonómica gerencial</NmbItem>
+      <QtyItem>2</QtyItem>
+      <PrcItem>189990</PrcItem>
+      <MontoItem>379980</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>3</NroLinDet>
+      <NmbItem>Tóner impresora láser negro</NmbItem>
+      <QtyItem>5</QtyItem>
+      <PrcItem>12000</PrcItem>
+      <MontoItem>60000</MontoItem>
+    </Detalle>
+  </Documento>
+</DTE>
