@@ -16,6 +16,16 @@ const securityHeaders = [
 const nextConfig = {
   compress: true,
   poweredByHeader: false,
+  // OCR en el navegador (demo extractor): OpenCV.js pide fs/path/crypto de Node y el worker de PaddleOCR.js
+  // referencia el proxy de ONNX Runtime, que solo se usa con WASM multihilo (aquí corre en un hilo).
+  turbopack: {
+    resolveAlias: {
+      fs: { browser: "./lib/extractor/empty.ts" },
+      path: { browser: "./lib/extractor/empty.ts" },
+      crypto: { browser: "./lib/extractor/empty.ts" },
+      "ort.bundle.min.mjs": "./lib/extractor/empty.ts",
+    },
+  },
   experimental: {
     optimizePackageImports: ["lucide-react"],
   },
