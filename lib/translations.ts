@@ -24,34 +24,62 @@ export const translations = {
     // Hero
     hero: {
       badge: "Intelligence into Action",
-      titleStart: "Convertimos procesos complejos en ",
-      titleAccent: "soluciones inteligentes",
+      titleStart: "¿Ya probaste IA en tu empresa? ",
+      titleAccent: "Te ayudamos a dar el siguiente paso",
       description:
-        "Diseñamos, desarrollamos e integramos sistemas de inteligencia artificial que automatizan operaciones, conectan plataformas y transforman datos en decisiones.",
-      ctaQuote: "Solicitar Cotización",
+        "Somos ingenieros de IA que trabajan dentro de tu equipo para llevar tu piloto a producción, con tus datos bajo tu control.",
+      ctaQuote: "Revisemos tu piloto",
       ctaCases: "Ver demos",
       microcopy: "Respuesta en menos de 24 horas \u00b7 Sin compromisos",
     },
 
     // Problems
     problems: {
-      label: "Problema & Solución",
-      title: "Los desafíos que resolvemos para tu negocio",
+      label: "Después del piloto",
+      title: "Dónde se atascan los proyectos de IA",
       items: [
         {
-          title: "Procesos Manuales que Consumen Tiempo",
+          title: "Tu prototipo funciona en la demo, pero no en la operación",
           description:
-            "Tu equipo dedica horas a tareas repetitivas que podrían automatizarse, reduciendo la productividad y aumentando el margen de error humano.",
+            "Con datos reales, más volumen y casos fuera de lo común aparecen los errores, las demoras y los costos que la prueba no mostró.",
         },
         {
-          title: "Costos Operativos Elevados",
+          title: "No sabes si tus datos están seguros",
           description:
-            "Operaciones ineficientes generan gastos innecesarios. La falta de automatización impacta directamente en tu rentabilidad y competitividad.",
+            "Tu equipo ya usa herramientas de IA con información de clientes, y no está claro dónde queda guardada ni quién puede verla.",
         },
         {
-          title: "Datos Sin Aprovechar",
+          title: "Nadie en el equipo puede mantenerlo",
           description:
-            "Tu negocio genera datos valiosos que no se analizan. Sin IA, pierdes insights clave para tomar decisiones estratégicas informadas.",
+            "Lo armó una persona entusiasta o un proveedor que ya no está. Cuando falla o cambia un modelo, no hay quién lo ajuste.",
+        },
+      ],
+    },
+
+    // Por qué un equipo chico
+    team: {
+      label: "Por qué un equipo chico",
+      title: "Un equipo independiente que trabaja dentro del tuyo",
+      items: [
+        {
+          title: "Hablas con quien construye",
+          description:
+            "Sin intermediarios ni capas de gestión: la persona que entiende tu problema es la misma que escribe el código.",
+        },
+        {
+          title: "Semanas, no trimestres",
+          description:
+            "Partimos de lo que ya probaste y avanzamos en entregas cortas que puedes usar y evaluar en tu operación.",
+        },
+        {
+          title: "El código y los modelos quedan contigo",
+          description:
+            "Lo que construimos queda en tus cuentas y en tu infraestructura, documentado para que tu equipo lo pueda mantener.",
+        },
+        {
+          title: "Seguimos el ritmo de la IA por ti",
+          description:
+            "Lo que ayer era vanguardia, mañana puede estar atrasado o salir caro, y quizá ya exista una alternativa más económica. Comparar modelos, medir costos y decidir cuándo conviene cambiar: esas búsquedas y preocupaciones déjanoslas a nosotros.",
         },
       ],
     },
@@ -172,14 +200,14 @@ export const translations = {
       label: "Demos",
       title: "Prueba la IA aplicada a tu operación",
       subtitle:
-        "Pruébalas en tu navegador, sin instalar nada: tus datos no salen de tu equipo. Para las que vienen, pide acceso anticipado.",
+        "Así se ve un piloto: pruébalo en tu navegador, sin instalar nada y sin que tus datos salgan de tu equipo. Llevarlo a tu operación es nuestro trabajo. Para los demos que vienen, pide acceso anticipado.",
       soon: "Próximamente",
       request: "Solicitar demo o unirme a la lista de espera",
       back: "Volver a iaction",
       home: "iaction, ir al inicio",
       otherLanguage: "English",
       startingPoint:
-        "Este demo es un punto de partida: corre por completo en tu equipo, así que los resultados y los tiempos dependen del dispositivo. Para operar a escala lo implementamos en infraestructura cloud, con modelos de vanguardia y mejores herramientas, estándares y capacidad.",
+        "Este demo es un punto de partida: corre por completo en tu equipo, así que los resultados y los tiempos dependen del dispositivo, y se sostiene por sí solo en un computador dedicado. Pero cuando la operación crece a 500, 1.000 o 2.500 archivos o grabaciones al día, la realidad es distinta: hay que escalar a la nube, con modelos de vanguardia y más capacidad. Para eso estamos nosotros: para ayudarte a dar el siguiente paso.",
       live: "Pruébala ahora",
     },
 
@@ -411,9 +439,9 @@ export const translations = {
     // Contact
     contact: {
       badge: "Comienza Hoy",
-      title: "¿Listo para automatizar?",
+      title: "¿Listo para dar el siguiente paso?",
       subtitle:
-        "Cuéntanos sobre tu proyecto y te enviaremos una propuesta personalizada en menos de 24 horas.",
+        "Cuéntanos qué has probado con IA y dónde se atascó. Revisamos tu caso y te respondemos en menos de 24 horas.",
       successTitle: "Mensaje enviado",
       successMessage: "Te contactaremos en menos de 24 horas. Gracias por tu interés.",
       nameLabel: "Nombre",
@@ -423,8 +451,8 @@ export const translations = {
       phoneLabel: "Teléfono",
       phonePlaceholder: "+56 9 1234 5678",
       messageLabel: "Mensaje",
-      messagePlaceholder: "Describe brevemente tu proyecto o necesidad...",
-      submitButton: "Solicitar Cotización Ahora",
+      messagePlaceholder: "Qué has probado con IA, con qué herramientas y qué quieres lograr...",
+      submitButton: "Revisemos tu piloto",
       disclaimer: "Sin compromisos \u00b7 Respuesta garantizada en 24 horas",
       whatsappPrefix: "¿Prefieres conversar? Escríbenos por",
       errName: "Ingresa tu nombre (2 a 100 caracteres).",
@@ -482,34 +510,62 @@ export const translations = {
     // Hero
     hero: {
       badge: "Intelligence into Action",
-      titleStart: "We turn complex processes into ",
-      titleAccent: "intelligent solutions",
+      titleStart: "Already tried AI in your company? ",
+      titleAccent: "We help you take the next step",
       description:
-        "We design, build and integrate artificial intelligence systems that automate operations, connect platforms and turn data into decisions.",
-      ctaQuote: "Request a Quote",
+        "We are AI engineers who work inside your team to take your pilot to production, with your data under your control.",
+      ctaQuote: "Let's review your pilot",
       ctaCases: "See demos",
       microcopy: "Response within 24 hours \u00b7 No commitment",
     },
 
     // Problems
     problems: {
-      label: "Problem & Solution",
-      title: "The challenges we solve for your business",
+      label: "After the pilot",
+      title: "Where AI projects get stuck",
       items: [
         {
-          title: "Time-Consuming Manual Processes",
+          title: "Your prototype works in the demo, but not in operations",
           description:
-            "Your team spends hours on repetitive tasks that could be automated, reducing productivity and increasing the margin for human error.",
+            "With real data, more volume and unusual cases, the errors, delays and costs the trial never showed start to appear.",
         },
         {
-          title: "High Operating Costs",
+          title: "You don't know if your data is safe",
           description:
-            "Inefficient operations generate unnecessary expenses. The lack of automation directly impacts your profitability and competitiveness.",
+            "Your team already uses AI tools with customer information, and it's unclear where it is stored or who can see it.",
         },
         {
-          title: "Untapped Data",
+          title: "Nobody on the team can maintain it",
           description:
-            "Your business generates valuable data that goes unanalyzed. Without AI, you miss key insights for making informed strategic decisions.",
+            "It was built by an enthusiastic colleague or a vendor who is no longer around. When it breaks or a model changes, nobody can fix it.",
+        },
+      ],
+    },
+
+    // Why a small team
+    team: {
+      label: "Why a small team",
+      title: "An independent team that works inside yours",
+      items: [
+        {
+          title: "You talk to the people who build",
+          description:
+            "No middlemen or management layers: the person who understands your problem is the one who writes the code.",
+        },
+        {
+          title: "Weeks, not quarters",
+          description:
+            "We start from what you already tried and move in short deliveries you can use and evaluate in your operation.",
+        },
+        {
+          title: "The code and the models stay with you",
+          description:
+            "What we build lives in your accounts and your infrastructure, documented so your team can maintain it.",
+        },
+        {
+          title: "We keep up with AI for you",
+          description:
+            "What was cutting-edge yesterday may be outdated or expensive tomorrow, and a cheaper alternative may already exist. Comparing models, measuring costs and deciding when it pays to switch: leave those searches and worries to us.",
         },
       ],
     },
@@ -630,14 +686,14 @@ export const translations = {
       label: "Demos",
       title: "Try AI applied to your operation",
       subtitle:
-        "Try them in your browser, nothing to install: your data never leaves your device. For the upcoming ones, ask for early access.",
+        "This is what a pilot looks like: try it in your browser, with nothing to install and without your data leaving your device. Taking it to your operation is our job. For the upcoming demos, ask for early access.",
       soon: "Coming soon",
       request: "Request a demo or join the waitlist",
       back: "Back to iaction",
       home: "iaction, go to home",
       otherLanguage: "Español",
       startingPoint:
-        "This demo is a starting point: it runs entirely on your device, so results and speed depend on your hardware. To operate at scale we deploy it on cloud infrastructure, with state-of-the-art models and better tooling, standards and capacity.",
+        "This demo is a starting point: it runs entirely on your device, so results and speed depend on your hardware, and it holds up on its own on a dedicated computer. But when the operation grows to 500, 1,000 or 2,500 files or recordings a day, reality is different: you need to scale to the cloud, with state-of-the-art models and more capacity. That is what we are here for: to help you take the next step.",
       live: "Try it now",
     },
 
@@ -866,9 +922,9 @@ export const translations = {
     // Contact
     contact: {
       badge: "Get Started Today",
-      title: "Ready to Automate?",
+      title: "Ready to take the next step?",
       subtitle:
-        "Tell us about your project and we'll send you a personalized proposal within 24 hours.",
+        "Tell us what you have tried with AI and where it got stuck. We review your case and reply within 24 hours.",
       successTitle: "Message Sent",
       successMessage: "We'll contact you within 24 hours. Thank you for your interest.",
       nameLabel: "Name",
@@ -878,8 +934,9 @@ export const translations = {
       phoneLabel: "Phone",
       phonePlaceholder: "+1 555 123 4567",
       messageLabel: "Message",
-      messagePlaceholder: "Briefly describe your project or need...",
-      submitButton: "Request a Quote Now",
+      messagePlaceholder:
+        "What you have tried with AI, with which tools, and what you want to achieve...",
+      submitButton: "Let's review your pilot",
       disclaimer: "No commitment \u00b7 Guaranteed response within 24 hours",
       whatsappPrefix: "Prefer to chat? Message us on",
       errName: "Enter your name (2 to 100 characters).",
