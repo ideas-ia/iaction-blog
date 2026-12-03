@@ -172,7 +172,7 @@ export const translations = {
       label: "Demos",
       title: "Prueba la IA aplicada a tu operación",
       subtitle:
-        "Demos que estamos preparando. Pide acceso anticipado o únete a la lista de espera.",
+        "Pruébalas en tu navegador, sin instalar nada: tus datos no salen de tu equipo. Para las que vienen, pide acceso anticipado.",
       soon: "Próximamente",
       request: "Solicitar demo o unirme a la lista de espera",
       back: "Volver a iaction",
@@ -629,7 +629,8 @@ export const translations = {
     demos: {
       label: "Demos",
       title: "Try AI applied to your operation",
-      subtitle: "Demos we're preparing. Ask for early access or join the waitlist.",
+      subtitle:
+        "Try them in your browser, nothing to install: your data never leaves your device. For the upcoming ones, ask for early access.",
       soon: "Coming soon",
       request: "Request a demo or join the waitlist",
       back: "Back to iaction",

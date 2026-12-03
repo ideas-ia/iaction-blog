@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
-import { demos } from "@/app/[lang]/demos/demos";
+import { type DemoSlug, demos } from "@/app/[lang]/demos/demos";
+import { DemoPreview } from "@/components/demo-preview";
 import { SectionHeader } from "@/components/section-header";
 import type { Locale, Translations } from "@/lib/translations";
 
@@ -16,6 +17,7 @@ export function DemosSection({ t, lang }: { t: Translations; lang: Locale }) {
               href={lang === "en" ? `/en/demos/${slug}` : `/demos/${slug}`}
               className="group flex flex-col rounded-lg border border-border bg-card p-6 transition-colors hover:border-primary"
             >
+              <DemoPreview slug={slug as DemoSlug} />
               {"live" in rest ? (
                 <span className="mb-4 w-fit rounded-full border border-primary px-2 py-0.5 text-xs text-primary">
                   {t.demos.live}

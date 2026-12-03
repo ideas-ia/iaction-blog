@@ -1,4 +1,5 @@
 // Cada demo se publica en su subdominio: <slug>.iaction.cl (ver proxy.ts).
+// El orden es el de las cards del inicio: primero las disponibles.
 export const demos = {
   extractor: {
     live: true,
@@ -17,21 +18,6 @@ export const demos = {
         "Hi, I tried the Document data extractor and I'd like a consultation to apply it in my company. We process [type and number of documents per month] and want to send the data to [ERP, spreadsheet or other system].",
     },
   },
-  reuniones: {
-    es: {
-      title: "Resumidor de reuniones",
-      description:
-        "Pega la transcripción de una reunión y recibe los acuerdos, responsables y fechas comprometidas.",
-      message:
-        "Hola, quiero solicitar una demo (o unirme a la lista de espera) del Resumidor de reuniones. Me interesa obtener acuerdos, responsables y fechas a partir de transcripciones.",
-    },
-    en: {
-      title: "Meeting summarizer",
-      description: "Paste a meeting transcript and get the agreements, owners and committed dates.",
-      message:
-        "Hi, I'd like to request a demo (or join the waitlist) of the Meeting summarizer. I'm interested in getting agreements, owners and dates from transcripts.",
-    },
-  },
   speech: {
     live: true,
     es: {
@@ -47,6 +33,21 @@ export const demos = {
         "Live transcription, running locally in your browser, with generative AI analysis using a micro model.",
       message:
         "Hi, I'd like to request a demo (or join the waitlist) of Live speech analytics. I'm interested in real-time local transcription with generative AI analysis.",
+    },
+  },
+  reuniones: {
+    es: {
+      title: "Resumidor de reuniones",
+      description:
+        "Pega la transcripción de una reunión y recibe los acuerdos, responsables y fechas comprometidas.",
+      message:
+        "Hola, quiero solicitar una demo (o unirme a la lista de espera) del Resumidor de reuniones. Me interesa obtener acuerdos, responsables y fechas a partir de transcripciones.",
+    },
+    en: {
+      title: "Meeting summarizer",
+      description: "Paste a meeting transcript and get the agreements, owners and committed dates.",
+      message:
+        "Hi, I'd like to request a demo (or join the waitlist) of the Meeting summarizer. I'm interested in getting agreements, owners and dates from transcripts.",
     },
   },
 } as const;
