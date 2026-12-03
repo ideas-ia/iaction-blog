@@ -1,10 +1,12 @@
 import { ArrowRight, Banknote, Calendar, Frown, Hash, Meh, Smile, SquareCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DemoSlug } from "@/app/[lang]/demos/demos";
+import type { Locale } from "@/lib/translations";
 import { cn } from "@/lib/utils";
 
 // Miniaturas de cada demo para las cards del inicio. Dibujadas con los colores del tema: sin archivos
-// de imagen, nítidas en cualquier pantalla y correctas en claro y oscuro. Sin texto traducible.
+// de imagen, nítidas en cualquier pantalla y correctas en claro y oscuro. No llevan texto: lo que
+// muestran lo dice la descripción de cada demo ("preview" en demos.ts), que es su nombre accesible.
 
 // Renglón de texto simulado.
 const Bar = ({ className }: { className?: string }) => (
@@ -17,8 +19,15 @@ const highlight = "h-3 rounded-xs border border-primary/60 bg-primary/15";
 
 const WAVE = [30, 55, 80, 45, 95, 60, 35, 70, 50, 85, 40, 65, 30, 75, 45, 90, 55, 35, 60, 40, 70];
 
-const previews: Record<DemoSlug, ReactNode> = {
-  // Documento con campos detectados → datos extraídos (valores de muestra; el RUT es ficticio).
+// Valores de muestra con el formato de fecha y monto de cada idioma; el RUT es ficticio.
+const SAMPLES = {
+  es: { date: "03-12-2026", amount: "$ 1.250.000", due: ["05-12", "09-12", "15-12"] },
+  en: { date: "Dec 3, 2026", amount: "$1,250,000", due: ["Dec 5", "Dec 9", "Dec 15"] },
+} as const;
+const DUE_WIDTHS = ["w-3/4", "w-1/2", "w-2/3"];
+
+const previews = (sample: (typeof SAMPLES)[Locale]): Record<DemoSlug, ReactNode> => ({
+  // Documento con campos detectados → datos extraídos.
   extractor: (
     <div className="grid h-full grid-cols-[2fr_auto_3fr] items-center gap-3">
       <div className="flex h-full flex-col gap-1.5 rounded-sm border border-border bg-card p-2">
@@ -37,10 +46,11 @@ const previews: Record<DemoSlug, ReactNode> = {
         </span>
         <span className={chip}>
           <Calendar className="size-3 text-primary" />
-          03-12-2026
+          {sample.date}
         </span>
         <span className={chip}>
-          <Banknote className="size-3 text-primary" />$ 1.250.000
+          <Banknote className="size-3 text-primary" />
+          {sample.amount}
         </span>
       </div>
     </div>
@@ -89,17 +99,11 @@ const previews: Record<DemoSlug, ReactNode> = {
       </div>
       <ArrowRight className="size-4 text-primary" />
       <div className="flex flex-col gap-1.5">
-        {(
-          [
-            ["w-3/4", "05-12"],
-            ["w-1/2", "09-12"],
-            ["w-2/3", "15-12"],
-          ] as const
-        ).map(([width, date]) => (
+        {sample.due.map((date, i) => (
           <span key={date} className={chip}>
             <SquareCheck className="size-3 shrink-0 text-primary" />
             <span className="flex-1">
-              <Bar className={width} />
+              <Bar className={DUE_WIDTHS[i]} />
             </span>
             <span className="size-3 shrink-0 rounded-full bg-primary/30" />
             <span className="text-muted-foreground">{date}</span>
@@ -108,15 +112,17 @@ const previews: Record<DemoSlug, ReactNode> = {
       </div>
     </div>
   ),
-};
+});
 
-export function DemoPreview({ slug }: { slug: DemoSlug }) {
+export function DemoPreview(props: { slug: DemoSlug; lang: Locale; label: string }) {
   return (
     <div
-      aria-hidden="true"
+      // Una sola imagen con su descripción: el lector de pantalla no recorre las piezas del dibujo.
+      role="img"
+      aria-label={props.label}
       className="mb-4 h-32 overflow-hidden rounded-md border border-border bg-background p-3"
     >
-      {previews[slug]}
+      {previews(SAMPLES[props.lang])[props.slug]}
     </div>
   );
 }

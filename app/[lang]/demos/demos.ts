@@ -1,10 +1,12 @@
 // Cada demo se publica en su subdominio: <slug>.iaction.cl (ver proxy.ts).
 // El orden es el de las cards del inicio: primero las disponibles.
+// "preview" describe la miniatura de la card (components/demo-preview.tsx) para lectores de pantalla.
 export const demos = {
   extractor: {
     live: true,
     es: {
       title: "Extractor de datos de documentos",
+      preview: "Un documento con campos resaltados se convierte en datos: RUT, fecha y monto.",
       description:
         "Sube fotos o escaneos de facturas, boletas u órdenes de compra y compara tres motores de OCR que corren en tu navegador para obtener RUT, montos, fechas o los datos que te sean útiles. Es solo el punto de partida: lo optimizamos para tus documentos y lo integramos a los sistemas de tu empresa.",
       message:
@@ -12,6 +14,7 @@ export const demos = {
     },
     en: {
       title: "Document data extractor",
+      preview: "A document with highlighted fields turns into data: tax ID, date and amount.",
       description:
         "Upload photos or scans of invoices, receipts or purchase orders and compare three OCR engines running in your browser to get tax IDs, amounts, dates or whatever data you need. It's just the starting point: we optimize it for your documents and integrate it with your company's systems.",
       message:
@@ -22,6 +25,8 @@ export const demos = {
     live: true,
     es: {
       title: "Speech analytics en vivo",
+      preview:
+        "Una onda de audio y tres frases transcritas, cada una con su hablante, su tiempo y su sentimiento.",
       description:
         "Transcripción en vivo, local en tu navegador, con análisis de IA generativa usando un micro modelo.",
       message:
@@ -29,6 +34,8 @@ export const demos = {
     },
     en: {
       title: "Live speech analytics",
+      preview:
+        "An audio waveform and three transcribed phrases, each with its speaker, time and sentiment.",
       description:
         "Live transcription, running locally in your browser, with generative AI analysis using a micro model.",
       message:
@@ -38,6 +45,8 @@ export const demos = {
   reuniones: {
     es: {
       title: "Resumidor de reuniones",
+      preview:
+        "La transcripción de una reunión se convierte en una lista de acuerdos, cada uno con responsable y fecha.",
       description:
         "Pega la transcripción de una reunión y recibe los acuerdos, responsables y fechas comprometidas.",
       message:
@@ -45,6 +54,8 @@ export const demos = {
     },
     en: {
       title: "Meeting summarizer",
+      preview:
+        "A meeting transcript turns into a list of agreements, each with an owner and a date.",
       description: "Paste a meeting transcript and get the agreements, owners and committed dates.",
       message:
         "Hi, I'd like to request a demo (or join the waitlist) of the Meeting summarizer. I'm interested in getting agreements, owners and dates from transcripts.",
