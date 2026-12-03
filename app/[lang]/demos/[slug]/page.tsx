@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/lib/site";
 import { type Locale, translations } from "@/lib/translations";
-import { type DemoSlug, demos } from "../demos";
+import { type DemoSlug, demoOrigin, demos } from "../demos";
 
 export const dynamicParams = false;
 
@@ -25,7 +25,7 @@ export async function generateMetadata({
   const live = "live" in (demos[slug as DemoSlug] ?? {});
   if (!demo) return {};
   // Las demos publicadas viven en su subdominio: extractor.iaction.cl (es) y extractor.iaction.cl/en.
-  const origin = siteConfig.url.replace("://www.", `://${slug}.`);
+  const origin = demoOrigin(slug);
   const alternates = live
     ? {
         canonical: lang === "en" ? `${origin}/en` : `${origin}/`,

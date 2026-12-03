@@ -1,3 +1,5 @@
+import { siteConfig } from "@/lib/site";
+
 // Cada demo se publica en su subdominio: <slug>.iaction.cl (ver proxy.ts).
 // El orden es el de las cards del inicio: primero las disponibles.
 // "preview" describe la miniatura de la card (components/demo-preview.tsx) para lectores de pantalla.
@@ -64,3 +66,6 @@ export const demos = {
 } as const;
 
 export type DemoSlug = keyof typeof demos;
+
+// Origen del subdominio de una demo: https://extractor.iaction.cl
+export const demoOrigin = (slug: string) => siteConfig.url.replace("://www.", `://${slug}.`);
