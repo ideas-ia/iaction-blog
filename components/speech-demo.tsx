@@ -16,15 +16,18 @@ import {
   type Triage,
   triage,
 } from "./speech-analysis";
+import {
+  close,
+  feed,
+  type Job,
+  newTrack,
+  nextJob,
+  RATE,
+  settle,
+  type Word,
+} from "./speech-capture";
 import type { WorkerIn, WorkerOut } from "./speech-worker";
 
-const RATE = 16000;
-// shortcut: VAD por energía con umbral fijo; pasar a silero si el ruido de fondo corta mal las frases.
-const VOICE_RMS = 0.01;
-const SILENCE = RATE * 0.7; // pausa que cierra una frase
-const MAX_S = 12; // frase más larga antes de forzar un corte
-const KEEP_S = 1.5; // cola que un corte forzado no da por final: puede cambiar con más contexto
-const PREROLL = RATE * 0.3; // audio previo a la voz, para no cortar el inicio de la primera palabra
 // shortcut: umbral de similitud coseno calibrado con la llamada de ejemplo; recalibrar con voces reales.
 const SAME_SPEAKER = 0.5;
 const MIN_NEW_SPEAKER_S = 1.5; // una frase más corta no alcanza para abrir un hablante nuevo
@@ -53,22 +56,7 @@ type Source = "mic" | "sample";
 const MODES = ["none", "channel", "voice"] as const;
 type Mode = (typeof MODES)[number];
 // Tiempos en segundos desde el inicio de la sesión: los mismos del audio grabado.
-type Word = { text: string; start: number; end: number };
 type Line = { who: number; label: string; text: string; start: number; end: number; words: Word[] };
-
-// Frase en curso de una pista de audio: se retranscribe completa en cada pasada hasta que una pausa la cierra.
-const newTrack = () => ({
-  chunks: [] as Float32Array[],
-  len: 0,
-  speech: false,
-  quiet: 0, // muestras seguidas sin voz
-  sentLen: 0,
-  total: 0, // muestras recibidas en la sesión; la frase en curso empieza en total - len
-  onset: 0, // muestra de la sesión donde se detectó voz en la frase en curso
-  // Frases cerradas en espera de su pasada final.
-  done: [] as { chunks: Float32Array[]; start: number; onset: number }[],
-});
-type Track = ReturnType<typeof newTrack>;
 
 // El modelo a veces pega el signo de apertura a la palabra anterior ("cliente,¿en qué").
 const tidy = (text: string) => text.replace(/(\S)([¿¡])/g, "$1 $2");
@@ -104,6 +92,19 @@ function wav(channels: Float32Array[][]) {
       }
   });
   return new Blob([view], { type: "audio/wav" });
+}
+
+// Grafo de audio de la sesión: un worklet que entrega el PCM capturado, bloque a bloque.
+async function openAudio(onChunk: (channels: Float32Array[]) => void) {
+  const ctx = new AudioContext({ sampleRate: RATE });
+  await ctx.audioWorklet.addModule(
+    URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }))
+  );
+  const node = new AudioWorkletNode(ctx, "pcm");
+  node.port.onmessage = (e) => onChunk(e.data);
+  // Sin salida a destination algunos navegadores no procesan el nodo; no emite sonido.
+  node.connect(ctx.destination);
+  return { ctx, node };
 }
 
 function DiarizationMode(props: { value: Mode; onChange: (m: Mode) => void; disabled: boolean }) {
@@ -286,6 +287,79 @@ function TriagePanel(props: {
   );
 }
 
+// Activación del análisis opcional y estado de la descarga de su modelo.
+function AnalysisStatus(props: {
+  state: "off" | "loading" | "ready";
+  progress: number;
+  onEnable: () => void;
+}) {
+  const s = useI18n().t.speech;
+  return (
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium">{s.analysisTitle}</h2>
+      {props.state === "off" && (
+        <Button variant="outline" size="sm" className="self-start" onClick={props.onEnable}>
+          <Sparkles />
+          {s.analysisEnable}
+        </Button>
+      )}
+      {props.state === "loading" && (
+        <div className="flex flex-col gap-2" role="status">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            {props.progress < 100
+              ? `${s.analysisDownloading} ${Math.round(props.progress)} %`
+              : s.preparing}
+          </p>
+          <Progress value={props.progress} aria-label={s.analysisDownloading} />
+        </div>
+      )}
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        {props.state === "ready" && (
+          <CircleCheck
+            className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-400"
+            aria-hidden="true"
+          />
+        )}
+        {props.state === "ready" ? s.analysisReady : s.analysisNote}
+      </p>
+    </div>
+  );
+}
+
+// Transcripción con tiempos y análisis, como enlace de descarga JSON.
+function exportHref(
+  recording: { seconds: number; mode: Mode },
+  finals: Line[],
+  sentiments: Sentiment[],
+  analysis: Triage | "running" | null
+) {
+  return `data:application/json;charset=utf-8,${encodeURIComponent(
+    JSON.stringify(
+      {
+        model: "parakeet-tdt-0.6b-v3-redux",
+        sampleRate: RATE,
+        duration: recording.seconds,
+        diarization: recording.mode,
+        analysis: analysis === "running" ? null : analysis,
+        segments: finals
+          .map(({ label, start, end, text, words }, i) => ({
+            speaker: label || null,
+            start,
+            end,
+            sentiment: sentiments[i] ?? null,
+            text,
+            words,
+          }))
+          // En modo por canal las frases llegan por pista; se exportan en orden de tiempo.
+          .toSorted((a, b) => a.start - b.start),
+      },
+      null,
+      2
+    )
+  )}`;
+}
+
 export function SpeechDemo() {
   const { t, locale } = useI18n();
   const s = t.speech;
@@ -326,14 +400,7 @@ export function SpeechDemo() {
     speakers: [] as Float32Array[], // suma de huellas unitarias de cada hablante
     // shortcut: la sesión completa queda en memoria (64 KB/s por canal); limitar la duración si se usa en sesiones largas.
     rec: [] as Float32Array[][], // bloques grabados por canal
-    pending: null as null | {
-      index: number;
-      kind: "all" | "cut" | "partial" | "drop";
-      len: number;
-      start: number; // muestra de la sesión donde empieza el audio enviado
-      onset: number;
-      chunks: Float32Array[];
-    },
+    pending: null as Job | null,
   });
 
   useEffect(
@@ -375,30 +442,6 @@ export function SpeechDemo() {
     }
   }, [analysis, finals]);
 
-  // Las frases se cierran al ritmo del audio y no del worker: una pasada lenta no fusiona dos turnos.
-  function close(t: Track) {
-    t.done.push({ chunks: t.chunks, start: t.total - t.len, onset: t.onset });
-    Object.assign(t, newTrack(), { done: t.done, total: t.total });
-  }
-
-  function feed(t: Track, ch: Float32Array) {
-    let sum = 0;
-    for (const v of ch) sum += v * v;
-    const rms = Math.sqrt(sum / ch.length);
-    if (rms > VOICE_RMS) {
-      if (!t.speech) t.onset = t.total;
-      t.speech = true;
-      t.quiet = 0;
-    } else t.quiet += ch.length;
-    t.chunks.push(ch);
-    t.len += ch.length;
-    t.total += ch.length;
-    if (t.speech && t.quiet >= SILENCE) close(t);
-    while (!t.speech && t.len - t.chunks[0]?.length >= PREROLL)
-      t.len -= t.chunks.shift()?.length ?? 0;
-    return rms;
-  }
-
   function onChunk(channels: Float32Array[]) {
     const { tracks, rec } = live.current;
     const [left, right] = channels;
@@ -416,39 +459,16 @@ export function SpeechDemo() {
   function tick() {
     const b = live.current;
     if (b.pending) return;
-    // Primero las frases ya cerradas; si no hay, otra pasada parcial de la que siga en curso.
-    let index = b.tracks.findIndex((t) => t.done.length);
-    const closed = b.tracks[index]?.done.shift();
-    if (!closed)
-      index = b.tracks.findIndex(
-        (t) => t.speech && (t.len > MAX_S * RATE || t.len - t.sentLen >= RATE / 2)
-      );
-    const t = b.tracks[index];
-    if (!t) return;
-    const chunks = closed?.chunks ?? t.chunks;
-    const pcm = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
-    let offset = 0;
-    for (const c of chunks) {
-      pcm.set(c, offset);
-      offset += c.length;
-    }
-    const kind = closed ? "all" : t.len > MAX_S * RATE ? "cut" : "partial";
-    b.pending = {
-      index,
-      kind,
-      len: pcm.length,
-      start: closed?.start ?? t.total - t.len,
-      onset: closed?.onset ?? t.onset,
-      chunks,
-    };
-    if (!closed) t.sentLen = t.len;
+    const next = nextJob(b.tracks);
+    if (!next) return;
+    b.pending = next.job;
     worker.current?.postMessage(
       {
         type: "transcribe",
-        pcm,
-        embed: b.mode === "voice" && kind !== "partial",
+        pcm: next.pcm,
+        embed: b.mode === "voice" && next.job.kind !== "partial",
       } satisfies WorkerIn,
-      [pcm.buffer]
+      [next.pcm.buffer]
     );
   }
 
@@ -480,17 +500,14 @@ export function SpeechDemo() {
     if (!sent) return;
     b.pending = null;
     if (sent.kind === "drop") return;
-    const t = b.tracks[sent.index];
     const seconds = sent.len / RATE;
     setSpeed(seconds / (ms / 1000));
-    const partial = (next: string) =>
-      setPartials((p) => p.map((v, i) => (i === sent.index ? tidy(next) : v)));
-    const at = sent.start / RATE;
-    // El modelo suele ubicar la primera palabra en el silencio previo: no puede empezar antes que la voz.
-    const onset = sent.onset / RATE;
-    const final = (ws: typeof words) => {
-      if (!ws.length) return;
-      const timed = ws.map((w) => ({
+    const out = settle(sent, b.tracks[sent.index], text, words);
+    if (out.final.length) {
+      const at = sent.start / RATE;
+      // El modelo suele ubicar la primera palabra en el silencio previo: no puede empezar antes que la voz.
+      const onset = sent.onset / RATE;
+      const timed = out.final.map((w) => ({
         text: tidy(w.text),
         start: +Math.max(at + w.start, onset).toFixed(2),
         end: +(at + w.end).toFixed(2),
@@ -504,30 +521,8 @@ export function SpeechDemo() {
         words: timed,
       };
       setFinals((f) => [...f, line]);
-    };
-    if (sent.kind === "all") {
-      final(words);
-      partial("");
-    } else if (sent.kind === "partial" || sent.chunks !== t.chunks) {
-      // También un corte cuya frase se cerró mientras tanto: su pasada final ya viene en cola.
-      partial(text);
-    } else {
-      // Corte forzado: se dan por finales las palabras con contexto suficiente y el resto sigue en curso.
-      const last = words.findLastIndex((w) => w.end < seconds - KEEP_S);
-      final(words.slice(0, last + 1));
-      partial(
-        words
-          .slice(last + 1)
-          .map((w) => w.text)
-          .join(" ")
-      );
-      let drop = (last >= 0 ? words[last].end : seconds - 2 * KEEP_S) * RATE;
-      while (t.chunks.length && t.chunks[0].length <= drop) {
-        drop -= t.chunks[0].length;
-        t.len -= t.chunks.shift()?.length ?? 0;
-      }
-      t.sentLen = 0;
     }
+    setPartials((p) => p.map((v, i) => (i === sent.index ? tidy(out.partial) : v)));
     tick();
   }
 
@@ -543,11 +538,18 @@ export function SpeechDemo() {
     };
     w.onerror = fail;
     w.onmessage = ({ data }: MessageEvent<WorkerOut>) => {
-      if (data.type === "progress") setProgress(data.total ? (100 * data.loaded) / data.total : 0);
-      else if (data.type === "ready") setPhase("ready");
-      else if (data.type === "speakerReady") setSpeakerModel("ready");
-      else if (data.type === "result") onResult(data);
-      else fail();
+      switch (data.type) {
+        case "progress":
+          return setProgress(data.total ? (100 * data.loaded) / data.total : 0);
+        case "ready":
+          return setPhase("ready");
+        case "speakerReady":
+          return setSpeakerModel("ready");
+        case "result":
+          return onResult(data);
+        default:
+          fail();
+      }
     };
     w.postMessage({ type: "load" } satisfies WorkerIn);
     worker.current = w;
@@ -611,17 +613,7 @@ export function SpeechDemo() {
     setSentiments([]);
     setTriageResult(null);
     try {
-      if (!audio.current) {
-        const ctx = new AudioContext({ sampleRate: RATE });
-        await ctx.audioWorklet.addModule(
-          URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }))
-        );
-        const node = new AudioWorkletNode(ctx, "pcm");
-        node.port.onmessage = (e) => onChunk(e.data);
-        // Sin salida a destination algunos navegadores no procesan el nodo; no emite sonido.
-        node.connect(ctx.destination);
-        audio.current = { ctx, node };
-      }
+      audio.current ??= await openAudio(onChunk);
       const { ctx, node } = audio.current;
       await ctx.resume();
       if (next === "mic") {
@@ -683,32 +675,6 @@ export function SpeechDemo() {
   }
 
   const words = finals.reduce((n, line) => n + line.words.length, 0);
-  const exportHref =
-    recording &&
-    `data:application/json;charset=utf-8,${encodeURIComponent(
-      JSON.stringify(
-        {
-          model: "parakeet-tdt-0.6b-v3-redux",
-          sampleRate: RATE,
-          duration: recording.seconds,
-          diarization: recording.mode,
-          // En modo por canal las frases llegan por pista; se exportan en orden de tiempo.
-          analysis: triageResult === "running" ? null : triageResult,
-          segments: finals
-            .map(({ label, start, end, text, words }, i) => ({
-              speaker: label || null,
-              start,
-              end,
-              sentiment: sentiments[i] ?? null,
-              text,
-              words,
-            }))
-            .toSorted((a, b) => a.start - b.start),
-        },
-        null,
-        2
-      )
-    )}`;
   const speakerLoading = mode === "voice" && speakerModel !== "ready";
 
   return (
@@ -745,35 +711,7 @@ export function SpeechDemo() {
               {s.downloadingSpeaker} {Math.round(progress)} %
             </p>
           )}
-          <div className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">{s.analysisTitle}</h2>
-            {analysis === "off" && (
-              <Button variant="outline" size="sm" className="self-start" onClick={enableAnalysis}>
-                <Sparkles />
-                {s.analysisEnable}
-              </Button>
-            )}
-            {analysis === "loading" && (
-              <div className="flex flex-col gap-2" role="status">
-                <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  {analysisProgress < 100
-                    ? `${s.analysisDownloading} ${Math.round(analysisProgress)} %`
-                    : s.preparing}
-                </p>
-                <Progress value={analysisProgress} aria-label={s.analysisDownloading} />
-              </div>
-            )}
-            <p className="flex items-start gap-2 text-sm text-muted-foreground">
-              {analysis === "ready" && (
-                <CircleCheck
-                  className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-400"
-                  aria-hidden="true"
-                />
-              )}
-              {analysis === "ready" ? s.analysisReady : s.analysisNote}
-            </p>
-          </div>
+          <AnalysisStatus state={analysis} progress={analysisProgress} onEnable={enableAnalysis} />
           <div className="flex flex-wrap gap-2">
             {source ? (
               <Button variant="destructive" onClick={stop}>
@@ -831,7 +769,7 @@ export function SpeechDemo() {
               <p className="text-muted-foreground">{source ? s.listening : s.placeholder}</p>
             )}
           </div>
-          {recording && exportHref && (
+          {recording && (
             <div className="flex flex-col gap-2">
               {/* biome-ignore lint/a11y/useMediaCaption: la transcripción de este audio está justo arriba. */}
               <audio
@@ -850,7 +788,10 @@ export function SpeechDemo() {
                   </a>
                 </Button>
                 <Button asChild variant="outline" size="sm">
-                  <a href={exportHref} download={s.exportFile}>
+                  <a
+                    href={exportHref(recording, finals, sentiments, triageResult)}
+                    download={s.exportFile}
+                  >
                     <Download />
                     {s.exportJson}
                   </a>
