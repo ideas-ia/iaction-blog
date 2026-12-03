@@ -81,10 +81,13 @@ export default async function Page({ params }: PageProps<"/[lang]">) {
       <main id="main-content" className="flex-1" tabIndex={-1}>
         <HeroSection t={t} />
         <div className="cv-auto">
-          <ProblemsSection t={t} />
+          <ProblemsSection section={t.problems} />
         </div>
         <div className="cv-auto">
           <ServicesSection t={t} />
+        </div>
+        <div className="cv-auto">
+          <ProblemsSection section={t.team} />
         </div>
         <div className="cv-auto">
           <DemosSection t={t} lang={lang} />

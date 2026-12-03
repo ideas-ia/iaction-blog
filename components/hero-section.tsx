@@ -11,7 +11,7 @@ export function HeroSection({ t }: { t: Translations }) {
 
           <h1 className="font-display text-4xl font-semibold leading-[1.1] tracking-tight text-balance text-foreground sm:text-5xl lg:text-6xl">
             {t.hero.titleStart}
-            <span className="text-primary">{t.hero.titleAccent}</span>
+            <span className="block text-primary">{t.hero.titleAccent}</span>
           </h1>
 
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
