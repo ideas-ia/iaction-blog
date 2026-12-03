@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { siteConfig } from "@/lib/site";
+import { track } from "@/lib/track";
 
 // Anti-spam: el número no viaja en el HTML; se decodifica en el navegador tras hidratar.
 // shortcut: frena scrapers de HTML/regex, no a bots con navegador real; si llega spam igual, usar un formulario o captcha.
@@ -25,6 +26,7 @@ export function WhatsAppLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
+      onClick={() => track("generate_lead", { method: "whatsapp" })}
       className={className}
     >
       {children}
