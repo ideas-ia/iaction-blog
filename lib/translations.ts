@@ -178,6 +178,25 @@ export const translations = {
       back: "Volver a iaction",
     },
 
+    // Demo de speech analytics
+    speech: {
+      badge: "100 % local · tu audio no sale del navegador",
+      activate: "Activar demo",
+      activateNote: "Descarga única de 208 MB (modelo de voz). Queda guardado en tu navegador.",
+      downloading: "Descargando modelo…",
+      preparing: "Preparando el modelo…",
+      mic: "Hablar por micrófono",
+      sample: "Reproducir llamada de ejemplo",
+      stop: "Detener",
+      placeholder: "La transcripción aparecerá aquí mientras hablas.",
+      listening: "Escuchando…",
+      words: "palabras",
+      speed: "veces más rápido que el audio",
+      sent: "bytes de audio enviados",
+      errorModel: "No se pudo cargar el modelo. Revisa tu conexión y vuelve a intentarlo.",
+      errorMic: "No se pudo acceder al audio. Revisa los permisos del micrófono en tu navegador.",
+    },
+
     // FAQ
     faq: {
       label: "FAQ",
@@ -436,6 +455,25 @@ export const translations = {
       soon: "Coming soon",
       request: "Request a demo or join the waitlist",
       back: "Back to iaction",
+    },
+
+    // Speech analytics demo
+    speech: {
+      badge: "100% local · your audio never leaves the browser",
+      activate: "Start demo",
+      activateNote: "One-time 208 MB download (speech model). It stays cached in your browser.",
+      downloading: "Downloading model…",
+      preparing: "Preparing the model…",
+      mic: "Speak into the microphone",
+      sample: "Play sample call",
+      stop: "Stop",
+      placeholder: "The transcript will appear here as you speak.",
+      listening: "Listening…",
+      words: "words",
+      speed: "times faster than the audio",
+      sent: "bytes of audio sent",
+      errorModel: "The model could not be loaded. Check your connection and try again.",
+      errorMic: "Could not access audio. Check the microphone permissions in your browser.",
     },
 
     // FAQ
