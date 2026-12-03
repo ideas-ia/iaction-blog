@@ -33,6 +33,7 @@ export const demos = {
     },
   },
   speech: {
+    live: true,
     es: {
       title: "Speech analytics en vivo",
       description:

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CursorGlow } from "@/components/cursor-glow";
 import { ExtractorDemo } from "@/components/extractor-demo";
+import { SpeechDemo } from "@/components/speech-demo";
 import { ThemeLogo } from "@/components/theme-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/lib/site";
 import { type Locale, translations } from "@/lib/translations";
@@ -85,6 +87,9 @@ export default async function DemoPage({ params }: PageProps<"/[lang]/demos/[slu
             <p className="max-w-2xl text-lg text-muted-foreground">{demo.description}</p>
           </header>
           <ExtractorDemo t={t.extractor} contactHref={request} />
+          <p className="mx-auto max-w-2xl text-center text-sm text-muted-foreground">
+            {t.demos.startingPoint}
+          </p>
           <section className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card p-8 text-center">
             <h2 className="font-display text-2xl font-semibold">{t.extractor.ctaTitle}</h2>
             <p className="max-w-2xl text-muted-foreground">{t.extractor.ctaText}</p>
@@ -98,13 +103,38 @@ export default async function DemoPage({ params }: PageProps<"/[lang]/demos/[slu
   }
 
   return (
-    <main className="ai-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4 text-center">
+    <main className="ai-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4 py-12 text-center">
       <CursorGlow />
+      <header className="flex w-full max-w-2xl items-center justify-between gap-3">
+        <a
+          href={home}
+          aria-label={t.demos.home}
+          className="flex items-center gap-2 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <ThemeLogo size={32} />
+          <span className="text-lg font-bold">iaction</span>
+        </a>
+        <div className="flex items-center gap-3">
+          <Button asChild variant="outline" size="sm">
+            {/* Misma demo en el otro idioma; el nombre va en ese idioma para quien lo busca. */}
+            <a
+              href={lang === "en" ? `/demos/${slug}` : `/en/demos/${slug}`}
+              hrefLang={lang === "en" ? "es" : "en"}
+              lang={lang === "en" ? "es" : "en"}
+            >
+              {t.demos.otherLanguage}
+            </a>
+          </Button>
+          <ThemeToggle />
+        </div>
+      </header>
       <span className="rounded-full border border-border px-3 py-1 text-sm text-muted-foreground">
-        {t.demos.soon}
+        {slug === "speech" ? t.speech.badge : t.demos.soon}
       </span>
       <h1 className="text-4xl font-bold sm:text-5xl">{demo.title}</h1>
       <p className="max-w-xl text-lg text-muted-foreground">{demo.description}</p>
+      {slug === "speech" && <SpeechDemo />}
+      <p className="max-w-xl text-sm text-muted-foreground">{t.demos.startingPoint}</p>
       <div className="flex flex-col items-center gap-3 sm:flex-row">
         <Button asChild size="lg">
           <a href={request}>{t.demos.request}</a>

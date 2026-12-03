@@ -13,6 +13,14 @@ const securityHeaders = [
   },
 ];
 
+// Demo de speech: aislamiento cross-origin (hilos WASM) y micrófono, solo en su ruta.
+const coep = { key: "Cross-Origin-Embedder-Policy", value: "require-corp" };
+const speechHeaders = [
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  coep,
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
+];
+
 const nextConfig = {
   compress: true,
   poweredByHeader: false,
@@ -33,7 +41,16 @@ const nextConfig = {
     formats: ["image/avif", "image/webp"],
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/demos/speech", headers: speechHeaders },
+      { source: "/en/demos/speech", headers: speechHeaders },
+      // speech.iaction.cl/ y /en (ver proxy.ts); también speech.localhost en local.
+      { source: "/", has: [{ type: "host", value: "speech\\..*" }], headers: speechHeaders },
+      { source: "/en", has: [{ type: "host", value: "speech\\..*" }], headers: speechHeaders },
+      // Un worker lanzado desde una página aislada debe declarar COEP en su propio script.
+      { source: "/_next/static/:path*", headers: [coep] },
+    ];
   },
 };
 
