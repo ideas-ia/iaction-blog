@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { WhatsAppLink } from "@/components/whatsapp-link";
 import { useI18n } from "@/lib/i18n-context";
+import { track } from "@/lib/track";
 
 // Validación en el navegador con las reglas de react-hook-form (sin zod: ~33 KB menos).
 // El servidor (/api/contact) vuelve a validar con zod, que es la validación que manda.
@@ -82,6 +83,7 @@ export function ContactSection() {
       }
 
       setSubmitted(true);
+      track("generate_lead", { method: "form" });
       return "Mensaje enviado. iaction responderá por email.";
     } catch {
       setServerError("Error de conexión. Por favor verifica tu internet e intenta nuevamente.");
