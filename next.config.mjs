@@ -24,6 +24,16 @@ const speechHeaders = [
 const nextConfig = {
   compress: true,
   poweredByHeader: false,
+  // OCR en el navegador (demo extractor): OpenCV.js pide fs/path/crypto de Node y el worker de PaddleOCR.js
+  // referencia el proxy de ONNX Runtime, que solo se usa con WASM multihilo (aquí corre en un hilo).
+  turbopack: {
+    resolveAlias: {
+      fs: { browser: "./lib/extractor/empty.ts" },
+      path: { browser: "./lib/extractor/empty.ts" },
+      crypto: { browser: "./lib/extractor/empty.ts" },
+      "ort.bundle.min.mjs": "./lib/extractor/empty.ts",
+    },
+  },
   experimental: {
     optimizePackageImports: ["lucide-react"],
   },
@@ -35,8 +45,9 @@ const nextConfig = {
       { source: "/:path*", headers: securityHeaders },
       { source: "/demos/speech", headers: speechHeaders },
       { source: "/en/demos/speech", headers: speechHeaders },
-      // speech.iaction.cl/ (ver proxy.ts); también speech.localhost en local.
+      // speech.iaction.cl/ y /en (ver proxy.ts); también speech.localhost en local.
       { source: "/", has: [{ type: "host", value: "speech\\..*" }], headers: speechHeaders },
+      { source: "/en", has: [{ type: "host", value: "speech\\..*" }], headers: speechHeaders },
       // Un worker lanzado desde una página aislada debe declarar COEP en su propio script.
       { source: "/_next/static/:path*", headers: [coep] },
     ];

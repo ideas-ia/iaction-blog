@@ -1,19 +1,20 @@
 // Cada demo se publica en su subdominio: <slug>.iaction.cl (ver proxy.ts).
 export const demos = {
   extractor: {
+    live: true,
     es: {
       title: "Extractor de datos de documentos",
       description:
-        "Pega el texto de una factura, orden de compra o cotización y obtén una tabla con RUT, montos, fechas e ítems.",
+        "Sube fotos o escaneos de facturas, boletas u órdenes de compra y compara tres motores de OCR que corren en tu navegador para obtener RUT, montos, fechas o los datos que te sean útiles. Es solo el punto de partida: lo optimizamos para tus documentos y lo integramos a los sistemas de tu empresa.",
       message:
-        "Hola, quiero solicitar una demo (o unirme a la lista de espera) del Extractor de datos de documentos. Me interesa extraer RUT, montos, fechas e ítems de facturas, órdenes de compra o cotizaciones.",
+        "Hola, probé el Extractor de datos de documentos y me interesa una asesoría para aplicarlo en mi empresa. Procesamos [tipo y cantidad de documentos al mes] y queremos llevar los datos a [ERP, planilla u otro sistema].",
     },
     en: {
       title: "Document data extractor",
       description:
-        "Paste the text of an invoice, purchase order or quote and get a table with tax IDs, amounts, dates and line items.",
+        "Upload photos or scans of invoices, receipts or purchase orders and compare three OCR engines running in your browser to get tax IDs, amounts, dates or whatever data you need. It's just the starting point: we optimize it for your documents and integrate it with your company's systems.",
       message:
-        "Hi, I'd like to request a demo (or join the waitlist) of the Document data extractor. I'm interested in extracting tax IDs, amounts, dates and line items from invoices, purchase orders or quotes.",
+        "Hi, I tried the Document data extractor and I'd like a consultation to apply it in my company. We process [type and number of documents per month] and want to send the data to [ERP, spreadsheet or other system].",
     },
   },
   reuniones: {
@@ -32,6 +33,7 @@ export const demos = {
     },
   },
   speech: {
+    live: true,
     es: {
       title: "Speech analytics en vivo",
       description:

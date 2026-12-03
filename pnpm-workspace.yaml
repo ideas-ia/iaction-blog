@@ -1,3 +1,7 @@
 allowBuilds:
   "@biomejs/biome": true
+  # Innecesarios: los motores de OCR corren en el navegador. onnxruntime-node descarga binarios
+  # para Node; protobufjs y tesseract.js solo imprimen mensajes.
+  onnxruntime-node: false
   protobufjs: false
+  tesseract.js: false
