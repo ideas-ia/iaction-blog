@@ -176,6 +176,10 @@ export const translations = {
       soon: "Próximamente",
       request: "Solicitar demo o unirme a la lista de espera",
       back: "Volver a iaction",
+      home: "iaction, ir al inicio",
+      otherLanguage: "English",
+      startingPoint:
+        "Este demo es un punto de partida: corre por completo en tu equipo, así que los resultados y los tiempos dependen del dispositivo. Para operar a escala lo implementamos en infraestructura cloud, con modelos de vanguardia y mejores herramientas, estándares y capacidad.",
     },
 
     // Demo de speech analytics
@@ -195,6 +199,58 @@ export const translations = {
       sent: "bytes de audio enviados",
       errorModel: "No se pudo cargar el modelo. Revisa tu conexión y vuelve a intentarlo.",
       errorMic: "No se pudo acceder al audio. Revisa los permisos del micrófono en tu navegador.",
+      diar: "Distinción de hablantes",
+      modes: { none: "Sin distinción", channel: "Por canal", voice: "Por voz" },
+      modeHints: {
+        none: "Solo transcripción, sin etiquetar quién habla.",
+        channel:
+          "Cada canal del audio es un hablante, como en las grabaciones estéreo de un contact center. Solo con la llamada de ejemplo.",
+        voice:
+          "Agrupa las frases por huella de voz con un segundo modelo local (descarga única de 40 MB).",
+      },
+      channels: ["Agente", "Cliente"],
+      speaker: "Hablante",
+      downloadingSpeaker: "Descargando modelo de voces…",
+      seekHint:
+        "Haz clic en una palabra o en el tiempo de una frase para escuchar desde ese instante.",
+      playFrom: "Reproducir desde",
+      exportAudio: "Descargar audio (WAV)",
+      exportJson: "Descargar transcripción (JSON)",
+      analysisTitle: "Análisis con IA",
+      analysisEnable: "Activar análisis con IA",
+      analysisNote:
+        "Sentimiento frase a frase y triaje de la llamada con un modelo de lenguaje local. Descarga única de 469 MB.",
+      analysisDownloading: "Descargando modelo de análisis…",
+      analysisReady:
+        "Activo: cada frase se etiqueta con su sentimiento y, al terminar, puedes pedir el triaje de la llamada.",
+      sentiments: { negative: "Negativo", neutral: "Neutro", positive: "Positivo" },
+      triage: "Triaje de la llamada",
+      aspects: "Otros aspectos a evaluar (hasta 3, separados por coma)",
+      aspectsPlaceholder: "plazo comprometido, compensación ofrecida",
+      analyze: "Analizar llamada",
+      analyzing: "Analizando…",
+      fields: {
+        summary: "Resumen",
+        reason: "Motivo",
+        category: "Clasificación",
+        satisfaction: "Satisfacción",
+        resolution: "Resolución",
+      },
+      categories: {
+        billing: "Facturación",
+        support: "Soporte técnico",
+        sales: "Ventas",
+        cancellation: "Cancelación",
+        other: "Otro",
+      },
+      satisfactions: { high: "Alta", medium: "Media", low: "Baja" },
+      resolutions: { resolved: "Resuelto", pending: "Pendiente", unresolved: "No resuelto" },
+      errorAnalysis: "No se pudo ejecutar el análisis. Vuelve a intentarlo.",
+      sentiment: "Sentimiento",
+      transcript: "Transcripción",
+      recordingLabel: "Audio de la sesión",
+      exportFile: "transcripcion.json",
+      sampleSrc: "/audio/llamada-ejemplo.m4a",
     },
 
     // FAQ
@@ -455,6 +511,10 @@ export const translations = {
       soon: "Coming soon",
       request: "Request a demo or join the waitlist",
       back: "Back to iaction",
+      home: "iaction, go to home",
+      otherLanguage: "Español",
+      startingPoint:
+        "This demo is a starting point: it runs entirely on your device, so results and speed depend on your hardware. To operate at scale we deploy it on cloud infrastructure, with state-of-the-art models and better tooling, standards and capacity.",
     },
 
     // Speech analytics demo
@@ -474,6 +534,56 @@ export const translations = {
       sent: "bytes of audio sent",
       errorModel: "The model could not be loaded. Check your connection and try again.",
       errorMic: "Could not access audio. Check the microphone permissions in your browser.",
+      diar: "Speaker separation",
+      modes: { none: "Off", channel: "By channel", voice: "By voice" },
+      modeHints: {
+        none: "Transcription only, without labelling who is speaking.",
+        channel:
+          "Each audio channel is one speaker, as in stereo contact-center recordings. Sample call only.",
+        voice: "Groups phrases by voiceprint using a second local model (one-time 40 MB download).",
+      },
+      channels: ["Agent", "Customer"],
+      speaker: "Speaker",
+      downloadingSpeaker: "Downloading voice model…",
+      seekHint: "Click a word or a phrase's time to listen from that moment.",
+      playFrom: "Play from",
+      exportAudio: "Download audio (WAV)",
+      exportJson: "Download transcript (JSON)",
+      analysisTitle: "AI analysis",
+      analysisEnable: "Turn on AI analysis",
+      analysisNote:
+        "Phrase-by-phrase sentiment and call triage with a local language model. One-time 469 MB download.",
+      analysisDownloading: "Downloading analysis model…",
+      analysisReady:
+        "On: each phrase is tagged with its sentiment and, once the call ends, you can request the triage.",
+      sentiments: { negative: "Negative", neutral: "Neutral", positive: "Positive" },
+      triage: "Call triage",
+      aspects: "Other aspects to assess (up to 3, comma-separated)",
+      aspectsPlaceholder: "committed deadline, compensation offered",
+      analyze: "Analyze call",
+      analyzing: "Analyzing…",
+      fields: {
+        summary: "Summary",
+        reason: "Reason",
+        category: "Category",
+        satisfaction: "Satisfaction",
+        resolution: "Resolution",
+      },
+      categories: {
+        billing: "Billing",
+        support: "Technical support",
+        sales: "Sales",
+        cancellation: "Cancellation",
+        other: "Other",
+      },
+      satisfactions: { high: "High", medium: "Medium", low: "Low" },
+      resolutions: { resolved: "Resolved", pending: "Pending", unresolved: "Unresolved" },
+      errorAnalysis: "The analysis could not run. Please try again.",
+      sentiment: "Sentiment",
+      transcript: "Transcript",
+      recordingLabel: "Session audio",
+      exportFile: "transcript.json",
+      sampleSrc: "/audio/sample-call.m4a",
     },
 
     // FAQ

@@ -1,25 +1,35 @@
 // Worker de transcripción local: Parakeet Redux (WASM) con parakeet.js. El audio nunca sale del navegador.
-import { fromUrls } from "parakeet.js";
+import * as ort from "onnxruntime-web";
+import { fromUrls, JsPreprocessor } from "parakeet.js";
 
-// Commit fijo: el repo del modelo ya eliminó archivos antes.
-// shortcut: se descarga desde Hugging Face; copiar a almacenamiento propio antes de un lanzamiento masivo.
-const BASE =
+// Commits fijos: el repo del modelo de transcripción ya eliminó archivos antes.
+// shortcut: se descargan desde Hugging Face; copiar a almacenamiento propio antes de un lanzamiento masivo.
+const ASR =
   "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/b7761d02c85c0b990d4e7c188b622ed6a4469ae3";
-const FILES = [
+const ASR_FILES = [
   "w2a8/encoder-model.w2a8.onnx",
   "int8/decoder_joint-model.int8.onnx",
   "vocab.txt",
 ] as const;
+// Huella de voz para distinguir hablantes: TitaNet small de NVIDIA (40 MB), exportado por sherpa-onnx.
+const SPEAKER =
+  "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/a8055d6daef723a6a4ecf4de233708575bf4994f/nemo_en_titanet_small.onnx";
+const SPEAKER_MELS = 80;
 
-export type WorkerIn = { type: "load" } | { type: "transcribe"; pcm: Float32Array };
+export type WorkerIn =
+  | { type: "load" }
+  | { type: "speaker" }
+  | { type: "transcribe"; pcm: Float32Array; embed: boolean };
 export type WorkerOut =
   | { type: "progress"; loaded: number; total: number }
   | { type: "ready" }
+  | { type: "speakerReady" }
   | {
       type: "result";
       text: string;
-      words: { text: string; end: number }[];
+      words: { text: string; start: number; end: number }[];
       ms: number;
+      embedding?: Float32Array;
     }
   | { type: "error"; message: string };
 
@@ -29,7 +39,7 @@ let loaded = 0;
 let total = 0;
 
 // Descarga con progreso y guarda en Cache Storage: las URLs de Hugging Face redirigen a enlaces
-// firmados que la caché HTTP no reutiliza, así que sin esto cada visita bajaría los 208 MB.
+// firmados que la caché HTTP no reutiliza, así que sin esto cada visita bajaría los modelos de nuevo.
 async function cachedBlobUrl(url: string) {
   const cache = await caches.open("speech-model-v1").catch(() => null);
   let blob = await (await cache?.match(url))?.blob();
@@ -54,10 +64,14 @@ async function cachedBlobUrl(url: string) {
 }
 
 let model: Awaited<ReturnType<typeof fromUrls>> | undefined;
+let speaker: ort.InferenceSession | undefined;
+// TitaNet usa el mismo preprocesador mel de NeMo que Parakeet, con 80 bandas.
+const speakerMel = new JsPreprocessor({ nMels: SPEAKER_MELS });
 
 async function load() {
+  loaded = total = 0;
   const [encoderUrl, decoderUrl, tokenizerUrl] = await Promise.all(
-    FILES.map((f) => cachedBlobUrl(`${BASE}/${f}`))
+    ASR_FILES.map((f) => cachedBlobUrl(`${ASR}/${f}`))
   );
   model = await fromUrls({
     encoderUrl,
@@ -77,17 +91,42 @@ async function load() {
   send({ type: "ready" });
 }
 
+// Se carga después del modelo de transcripción: reutiliza el runtime WASM que ese ya configuró.
+async function loadSpeaker() {
+  loaded = total = 0;
+  speaker ??= await ort.InferenceSession.create(await cachedBlobUrl(SPEAKER), {
+    executionProviders: ["wasm"],
+  });
+  send({ type: "speakerReady" });
+}
+
+async function embed(pcm: Float32Array) {
+  if (!speaker) return undefined;
+  const { features, length } = speakerMel.process(pcm);
+  const out = await speaker.run({
+    audio_signal: new ort.Tensor("float32", features, [
+      1,
+      SPEAKER_MELS,
+      features.length / SPEAKER_MELS,
+    ]),
+    length: new ort.Tensor("int64", BigInt64Array.from([BigInt(length)]), [1]),
+  });
+  return out.embs.data as Float32Array;
+}
+
 self.onmessage = async ({ data }: MessageEvent<WorkerIn>) => {
   try {
     if (data.type === "load") return await load();
+    if (data.type === "speaker") return await loadSpeaker();
     if (!model) throw new Error("model not loaded");
     const t0 = performance.now();
     const res = await model.transcribe(data.pcm, 16000, { returnTimestamps: true });
     send({
       type: "result",
       text: res.utterance_text,
-      words: res.words.map((w) => ({ text: w.text, end: w.end_time })),
+      words: res.words.map((w) => ({ text: w.text, start: w.start_time, end: w.end_time })),
       ms: performance.now() - t0,
+      embedding: data.embed ? await embed(data.pcm) : undefined,
     });
   } catch (e) {
     send({ type: "error", message: e instanceof Error ? e.message : String(e) });
