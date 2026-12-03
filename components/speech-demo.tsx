@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Download, Loader2, Mic, Play, Sparkles, Square } from "lucide-react";
+import { CircleCheck, Download, Loader2, Mic, Play, Sparkles, Square, Upload } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +52,10 @@ const WORKLET = `registerProcessor("pcm", class extends AudioWorkletProcessor {
   }
 });`;
 
-type Source = "mic" | "sample";
+type Source = "mic" | "sample" | "file";
+type AudioFile = { name: string; url: string };
+// Mensaje si la sesión no logra empezar, según de dónde venía el audio.
+const START_ERROR = { mic: "errorMic", sample: "errorMic", file: "errorFile" } as const;
 const MODES = ["none", "channel", "voice"] as const;
 type Mode = (typeof MODES)[number];
 // Tiempos en segundos desde el inicio de la sesión: los mismos del audio grabado.
@@ -287,6 +290,65 @@ function TriagePanel(props: {
   );
 }
 
+// Audios del visitante: se reproducen y transcriben igual que la llamada de ejemplo, sin salir del navegador.
+// shortcut: se transcriben al ritmo de la reproducción; procesarlos sin reproducir si hace falta ir más rápido que el audio.
+function AudioFiles(props: {
+  files: AudioFile[];
+  onChange: (files: AudioFile[]) => void;
+  onPlay: (url: string) => void;
+  disabled: boolean;
+}) {
+  const s = useI18n().t.speech;
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept="audio/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          // Al cancelar el selector se conserva la lista anterior.
+          if (!e.target.files?.length) return;
+          for (const f of props.files) URL.revokeObjectURL(f.url);
+          props.onChange(
+            Array.from(e.target.files, (f) => ({ name: f.name, url: URL.createObjectURL(f) }))
+          );
+          // Permite volver a elegir los mismos archivos.
+          e.target.value = "";
+        }}
+      />
+      <Button variant="outline" onClick={() => input.current?.click()}>
+        <Upload />
+        {s.upload}
+      </Button>
+      {props.files.length > 0 && (
+        <div className="flex basis-full flex-col gap-1">
+          <p className="text-sm text-muted-foreground">{s.filesHint}</p>
+          <ul>
+            {props.files.map((f) => (
+              <li key={f.url}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto max-w-full justify-start whitespace-normal py-1.5 text-left"
+                  onClick={() => props.onPlay(f.url)}
+                  disabled={props.disabled}
+                >
+                  <Play />
+                  <span className="sr-only">{s.playFile}: </span>
+                  <span className="break-all">{f.name}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 // Activación del análisis opcional y estado de la descarga de su modelo.
 function AnalysisStatus(props: {
   state: "off" | "loading" | "ready";
@@ -365,8 +427,11 @@ export function SpeechDemo() {
   const s = t.speech;
   const [phase, setPhase] = useState<"idle" | "loading" | "ready">("idle");
   const [progress, setProgress] = useState(0);
-  const [error, setError] = useState<"errorModel" | "errorMic" | "errorAnalysis" | null>(null);
+  const [error, setError] = useState<
+    "errorModel" | "errorMic" | "errorFile" | "errorAnalysis" | null
+  >(null);
   const [source, setSource] = useState<Source | null>(null);
+  const [files, setFiles] = useState<AudioFile[]>([]);
   const [mode, setMode] = useState<Mode>("none");
   const [speakerModel, setSpeakerModel] = useState<"none" | "loading" | "ready">("none");
   const [finals, setFinals] = useState<Line[]>([]);
@@ -594,12 +659,12 @@ export function SpeechDemo() {
     }
   }
 
-  async function start(next: Source) {
+  async function start(next: Source, url: string = s.sampleSrc) {
     const b = live.current;
     // Una pasada de la sesión anterior aún en vuelo no debe escribir en la transcripción nueva.
     if (b.pending) b.pending.kind = "drop";
-    // Solo la llamada de ejemplo trae un hablante por canal.
-    b.tracks = mode === "channel" && next === "sample" ? [newTrack(), newTrack()] : [newTrack()];
+    // Un hablante por canal solo en grabaciones estéreo: el micrófono llega en un canal.
+    b.tracks = mode === "channel" && next !== "mic" ? [newTrack(), newTrack()] : [newTrack()];
     b.mode = mode;
     b.speakers = [];
     b.rec = [];
@@ -633,7 +698,8 @@ export function SpeechDemo() {
         const src = sampleNode.current;
         src.connect(node);
         src.connect(ctx.destination);
-        el.currentTime = 0;
+        // Asignar la fuente vuelve al inicio, también si es la misma de la sesión anterior.
+        el.src = url;
         await el.play();
         release.current = () => {
           el.pause();
@@ -644,7 +710,7 @@ export function SpeechDemo() {
       timer.current = window.setInterval(tick, 250);
     } catch {
       stop();
-      setError("errorMic");
+      setError(START_ERROR[next]);
     }
   }
 
@@ -684,7 +750,7 @@ export function SpeechDemo() {
       className="w-full max-w-2xl rounded-lg border border-border bg-card p-6 text-left outline-hidden"
     >
       {/* biome-ignore lint/a11y/useMediaCaption: el propio demo transcribe este audio en pantalla. */}
-      <audio ref={sampleEl} src={s.sampleSrc} preload="none" onEnded={stop} />
+      <audio ref={sampleEl} preload="none" onEnded={stop} />
       {phase === "idle" && (
         <div className="flex flex-col items-center gap-3 py-6 text-center">
           <Button size="lg" onClick={activate}>
@@ -731,6 +797,12 @@ export function SpeechDemo() {
                   <Play />
                   {s.sample}
                 </Button>
+                <AudioFiles
+                  files={files}
+                  onChange={setFiles}
+                  onPlay={(url) => start("file", url)}
+                  disabled={speakerLoading}
+                />
               </>
             )}
           </div>

@@ -192,6 +192,10 @@ export const translations = {
       preparing: "Preparando el modelo…",
       mic: "Hablar por micrófono",
       sample: "Reproducir llamada de ejemplo",
+      upload: "Subir audio",
+      filesHint:
+        "Elige un audio para reproducirlo y transcribirlo. Se procesa en tu equipo: no se sube a ningún servidor.",
+      playFile: "Reproducir y transcribir",
       stop: "Detener",
       placeholder: "La transcripción aparecerá aquí mientras hablas.",
       listening: "Escuchando…",
@@ -200,12 +204,13 @@ export const translations = {
       sent: "bytes de audio enviados",
       errorModel: "No se pudo cargar el modelo. Revisa tu conexión y vuelve a intentarlo.",
       errorMic: "No se pudo acceder al audio. Revisa los permisos del micrófono en tu navegador.",
+      errorFile: "No se pudo reproducir el archivo. Prueba con otro formato, como MP3, WAV o M4A.",
       diar: "Distinción de hablantes",
       modes: { none: "Sin distinción", channel: "Por canal", voice: "Por voz" },
       modeHints: {
         none: "Solo transcripción, sin etiquetar quién habla.",
         channel:
-          "Cada canal del audio es un hablante, como en las grabaciones estéreo de un contact center. Solo con la llamada de ejemplo.",
+          "Cada canal del audio es un hablante, como en las grabaciones estéreo de un contact center. Con la llamada de ejemplo o con tus audios estéreo.",
         voice:
           "Agrupa las frases por huella de voz con un segundo modelo local (descarga única de 40 MB).",
       },
@@ -644,6 +649,10 @@ export const translations = {
       preparing: "Preparing the model…",
       mic: "Speak into the microphone",
       sample: "Play sample call",
+      upload: "Upload audio",
+      filesHint:
+        "Pick an audio file to play and transcribe it. It is processed on your device: nothing is uploaded to a server.",
+      playFile: "Play and transcribe",
       stop: "Stop",
       placeholder: "The transcript will appear here as you speak.",
       listening: "Listening…",
@@ -652,12 +661,13 @@ export const translations = {
       sent: "bytes of audio sent",
       errorModel: "The model could not be loaded. Check your connection and try again.",
       errorMic: "Could not access audio. Check the microphone permissions in your browser.",
+      errorFile: "The file could not be played. Try another format, such as MP3, WAV or M4A.",
       diar: "Speaker separation",
       modes: { none: "Off", channel: "By channel", voice: "By voice" },
       modeHints: {
         none: "Transcription only, without labelling who is speaking.",
         channel:
-          "Each audio channel is one speaker, as in stereo contact-center recordings. Sample call only.",
+          "Each audio channel is one speaker, as in stereo contact-center recordings. With the sample call or your own stereo audio.",
         voice: "Groups phrases by voiceprint using a second local model (one-time 40 MB download).",
       },
       channels: ["Agent", "Customer"],
