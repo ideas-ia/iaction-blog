@@ -16,7 +16,15 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -36,7 +44,7 @@ import {
 import { type Cell, downloadCsv, downloadXlsx } from "@/lib/extractor/export";
 import { detectLabels, extractByLabel, extractFields, type Fields } from "@/lib/extractor/fields";
 import { useI18n } from "@/lib/i18n-context";
-import type { Translations } from "@/lib/translations";
+import type { Locale, Translations } from "@/lib/translations";
 
 const ENGINES: { id: EngineId; name: string; size: string }[] = [
   { id: "tesseract", name: "Tesseract.js", size: "~5 MB" },
@@ -61,6 +69,8 @@ type Result = {
 type Expected = Partial<Record<FieldKey, string>>;
 /** expected: valores reales, solo en las facturas de ejemplo (para marcar ✓/✗). Los XML no llevan imagen. */
 type Doc = { id: number; name: string; blob?: Blob; url?: string; expected?: Expected };
+/** Lo que aporta un archivo: sus documentos y, si es XML, sus datos exactos. */
+type Read = { docs: Doc[]; exact: Record<number, DocResults> };
 type DocResults = Partial<Record<SourceId, Result>>;
 let seq = 0;
 
@@ -68,6 +78,10 @@ type FieldKey = keyof Translations["extractor"]["fields"];
 /** Campo predefinido (FieldKey) o propio del usuario (id "+etiqueta"). */
 type Row = { id: string; label: string; custom?: boolean };
 type Suggestion = Row & { value?: string };
+type T = Translations["extractor"];
+/** Ubicación de uno o más valores sobre la imagen. */
+type Mark = Box & { label: string };
+type RunProgress = { doc: number; engine: EngineId };
 
 // Facturas ficticias de public/ejemplos/ y sus valores reales ("cuadra" se agrega traducido).
 // 1: escaneo limpio · 2: fecha numérica y otro estilo · 3: "foto" girada, gris y algo borrosa.
@@ -114,6 +128,13 @@ const SAMPLES: { file: string; expected: Expected }[] = [
 ];
 
 const clp = (n?: number) => (n === undefined ? undefined : `$ ${n.toLocaleString("es-CL")}`);
+const IDLE: Result = { status: "idle" };
+
+const secs = (locale: Locale, ms = 0) =>
+  (ms / 1000).toLocaleString(locale === "en" ? "en-US" : "es-CL", { maximumFractionDigits: 1 });
+
+const expectedFor = (t: T, doc?: Doc): Record<string, string> | null =>
+  doc?.expected ? { ...doc.expected, cuadra: t.yes } : null;
 
 export function ExtractorDemo({
   t,
@@ -127,9 +148,8 @@ export function ExtractorDemo({
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [results, setResults] = useState<Record<number, DocResults>>({});
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ doc: number; engine: EngineId } | null>(null);
+  const [progress, setProgress] = useState<RunProgress | null>(null);
   const [webgpu, setWebgpu] = useState<boolean | null>(null);
-  const [dragging, setDragging] = useState(false);
   const keys = Object.keys(t.fields) as FieldKey[];
   const [custom, setCustom] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>(keys);
@@ -144,9 +164,6 @@ export function ExtractorDemo({
   /** Motor cuyas ubicaciones se dibujan sobre la imagen (solo si el modelo las entrega). */
   const [overlay, setOverlay] = useState<EngineId | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
-  const { locale } = useI18n();
-  const secs = (ms = 0) =>
-    (ms / 1000).toLocaleString(locale === "en" ? "en-US" : "es-CL", { maximumFractionDigits: 1 });
   const rows: Row[] = [
     ...keys.map((k) => ({ id: k, label: t.fields[k] })),
     ...custom.map((label) => ({ id: `+${label}`, label, custom: true })),
@@ -154,9 +171,7 @@ export function ExtractorDemo({
   // Filtra solo la vista y el puntaje: las reglas son instantáneas, no hace falta volver a leer.
   const shown = rows.filter((row) => selected.includes(row.id));
   const current = docs.find((d) => d.id === currentId);
-  const expectedFor = (doc?: Doc): Record<string, string> | null =>
-    doc?.expected ? { ...doc.expected, cuadra: t.yes } : null;
-  const expected = expectedFor(current);
+  const expected = expectedFor(t, current);
 
   function addField() {
     const label = newField.trim();
@@ -184,7 +199,6 @@ export function ExtractorDemo({
     if (review) reviewTitle.current?.focus();
   }, [review]);
 
-  // Imágenes tal cual, PDF → una imagen por página, XML del SII → datos exactos (uno por documento del envío).
   async function pick(files: File[], expected: Expected[] = []) {
     if (busy || !files.length) return;
     setBusy(true);
@@ -192,31 +206,14 @@ export function ExtractorDemo({
     const next: Doc[] = [];
     const exact: Record<number, DocResults> = {};
     let skipped = 0;
-    const image = (name: string, blob: Blob, want?: Expected) =>
-      next.push({ id: ++seq, name, blob, url: URL.createObjectURL(blob), expected: want });
     for (const [i, file] of files.entries()) {
-      try {
-        if (file.type.startsWith("image/")) image(file.name, file, expected[i]);
-        else if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
-          const { pdfToImages } = await import("@/lib/extractor/pdf");
-          const pages = await pdfToImages(file);
-          for (const [p, page] of pages.entries())
-            image(pages.length > 1 ? `${file.name} · ${t.page} ${p + 1}` : file.name, page);
-        } else if (/xml/.test(file.type) || /\.xml$/i.test(file.name)) {
-          const dtes = parseDte(decodeXml(await file.arrayBuffer()));
-          if (!dtes.length) skipped++;
-          for (const { fields, text } of dtes) {
-            const id = ++seq;
-            const name =
-              dtes.length > 1 ? `${file.name} · ${t.fields.folio} ${fields.folio}` : file.name;
-            next.push({ id, name, expected: expected[i] });
-            exact[id] = { xml: { status: "done", text, fields, ms: 0 } };
-          }
-        } else skipped++;
-      } catch (e) {
+      const read = await readFile(file, t, expected[i]).catch((e) => {
         console.error(`[extractor] ${file.name}`, e);
-        skipped++;
-      }
+        return null;
+      });
+      if (!read) skipped++;
+      next.push(...(read?.docs ?? []));
+      Object.assign(exact, read?.exact);
     }
     setRejected(skipped > 0);
     setPreparing(false);
@@ -331,26 +328,16 @@ export function ExtractorDemo({
     cancelGranite();
   }
 
-  // Una fila por documento y motor; montos como número para poder sumar en Excel.
+  // Una fila por documento y motor.
   function table(): Cell[][] {
     const header: Cell[] = [t.cols.doc, t.cols.engine, t.cols.model, t.cols.seconds];
     header.push(...shown.map((row) => row.label));
     const graded = docs.some((d) => d.expected);
     if (graded) header.push(t.cols.correct);
     const body = docs.flatMap((doc) =>
-      SOURCES.flatMap(({ id, name }) => {
-        const r = results[doc.id]?.[id];
-        if (r?.status !== "done" || !r.fields) return [];
-        const f = r.fields;
-        const vals = valuesFor(shown, r, t);
-        const money: Partial<Record<string, number>> = { neto: f.neto, iva: f.iva, total: f.total };
-        const tag = id === "xml" ? t.xml.tag : t.engines[id].tag;
-        const row: Cell[] = [doc.name, tag, name, Math.round(r.ms ?? 0) / 1000];
-        row.push(...shown.map((s) => (s.id in money ? money[s.id] : vals[s.id])));
-        const want = expectedFor(doc);
-        if (graded) row.push(want ? score(shown, vals, want).text : null);
-        return [row];
-      })
+      SOURCES.flatMap((source) =>
+        exportRow(doc, source, results[doc.id]?.[source.id], shown, t, graded)
+      )
     );
     return [header, ...body];
   }
@@ -364,155 +351,22 @@ export function ExtractorDemo({
   const available = ENGINES.filter((e) => e.id !== "granite" || webgpu).map((e) => e.id);
   const images = docs.filter((d) => d.url);
 
-  // Ubicaciones sobre la imagen: la caja más chica donde el propio modelo leyó cada valor.
-  const shownBoxes = overlay && current?.url ? results[current.id]?.[overlay] : undefined;
-  const marks = shownBoxes?.boxes
-    ? (() => {
-        const vals = valuesFor(shown, shownBoxes, t);
-        // Si varios valores caen en la misma caja (Granite suele entregar la tabla completa), una sola marca.
-        const byBox = new Map<Box, string[]>();
-        for (const row of shown) {
-          const box = vals[row.id] && locate(shownBoxes.boxes ?? [], vals[row.id] as string);
-          if (box) byBox.set(box, [...(byBox.get(box) ?? []), row.label]);
-        }
-        return [...byBox].map(([box, labels]) => ({ ...box, label: labels.join(" · ") }));
-      })()
-    : null;
+  const marks = overlay && current?.url ? marksFor(shown, results[current.id]?.[overlay], t) : null;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <section
-        aria-labelledby="step-doc"
-        className="flex flex-col gap-4 lg:sticky lg:top-6 lg:self-start"
-      >
-        <StepTitle n={1} id="step-doc">
-          {t.stepDoc}
-        </StepTitle>
-        <label
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            // Pasar sobre la imagen o el texto hijo también dispara dragleave: solo cuenta salir del recuadro.
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            pick([...e.dataTransfer.files]);
-          }}
-          className={`flex flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed bg-card p-4 text-center transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${busy ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:border-primary"} ${dragging ? "border-primary bg-primary/5" : "border-border"} ${current ? "" : "min-h-56"}`}
-        >
-          <input
-            type="file"
-            accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml"
-            multiple
-            className="sr-only"
-            disabled={busy}
-            onChange={(e) => pick([...(e.target.files ?? [])])}
-          />
-          {current?.url ? (
-            <>
-              <span className="relative inline-block max-w-full">
-                {/* biome-ignore lint/performance/noImgElement: blob local del usuario, no pasa por next/image */}
-                <img
-                  src={current.url}
-                  alt={`${t.preview}: ${current.name}`}
-                  className="block max-h-[28rem] w-auto max-w-full rounded"
-                />
-                {/* Decorativo: los mismos valores se listan en la tarjeta del motor. */}
-                {marks?.map((m) => (
-                  <span
-                    key={m.label}
-                    aria-hidden="true"
-                    className="absolute rounded-sm border-2 border-primary bg-primary/10"
-                    style={{
-                      left: `${m.x * 100}%`,
-                      top: `${m.y * 100}%`,
-                      width: `${m.w * 100}%`,
-                      height: `${m.h * 100}%`,
-                    }}
-                  >
-                    <span className="absolute bottom-full left-0 whitespace-nowrap rounded-sm bg-primary/80 px-1 text-[10px] font-medium leading-4 text-primary-foreground">
-                      {m.label}
-                    </span>
-                  </span>
-                ))}
-              </span>
-              {overlay && marks && (
-                <span className="text-sm text-foreground">
-                  {t.engines[overlay].tag}:{" "}
-                  {marks.reduce((n, m) => n + m.label.split(" · ").length, 0)} {t.located}
-                </span>
-              )}
-              <span className="text-sm text-muted-foreground">{t.change}</span>
-            </>
-          ) : current ? (
-            <>
-              <FileCode className="h-10 w-10 text-primary" aria-hidden="true" />
-              <span className="font-medium text-foreground">{current.name}</span>
-              <span className="max-w-xs text-sm text-muted-foreground">{t.xml.preview}</span>
-              <span className="text-sm text-muted-foreground">{t.change}</span>
-            </>
-          ) : (
-            <>
-              <Upload className="h-8 w-8 text-primary" aria-hidden="true" />
-              <span className="font-medium text-foreground">{t.upload}</span>
-              <span className="text-sm text-muted-foreground">{t.uploadHint}</span>
-            </>
-          )}
-        </label>
-        <p role="status" className="text-sm text-foreground empty:hidden">
-          {preparing ? t.preparing : rejected ? t.skipped : null}
-        </p>
-        {docs.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {docs.map((doc) => (
-              <button
-                key={doc.id}
-                type="button"
-                title={doc.name}
-                aria-label={doc.name}
-                aria-pressed={doc.id === currentId}
-                onClick={() => setCurrentId(doc.id)}
-                className={`m-0.5 h-16 w-14 shrink-0 overflow-hidden rounded border bg-card transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${doc.id === currentId ? "border-primary ring-2 ring-primary" : "border-border hover:border-primary/60"}`}
-              >
-                {doc.url ? (
-                  // biome-ignore lint/performance/noImgElement: blob local del usuario
-                  <img src={doc.url} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <FileCode className="mx-auto h-6 w-6 text-primary" aria-hidden="true" />
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-        {/* Sin documento, los ejemplos son la acción principal: casi nadie tiene una factura a mano. */}
-        <Button
-          variant={docs.length ? "outline" : "default"}
-          size={docs.length ? "default" : "lg"}
-          disabled={busy}
-          onClick={async () =>
-            pick(
-              await Promise.all(
-                SAMPLES.map(async ({ file }) => {
-                  const blob = await (await fetch(`/ejemplos/${file}`)).blob();
-                  return new File([blob], file, { type: blob.type });
-                })
-              ),
-              SAMPLES.map((s) => s.expected)
-            )
-          }
-        >
-          <FileImage aria-hidden="true" />
-          {t.sample}
-        </Button>
-        <p className="flex items-start gap-2 text-sm text-muted-foreground">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          {t.privacy}
-        </p>
-      </section>
+      <DocStep
+        t={t}
+        busy={busy}
+        docs={docs}
+        current={current}
+        marks={marks}
+        overlay={overlay}
+        preparing={preparing}
+        rejected={rejected}
+        onPick={pick}
+        onSelect={setCurrentId}
+      />
 
       <div className="flex flex-col gap-4">
         <section aria-labelledby="step-fields">
@@ -586,68 +440,21 @@ export function ExtractorDemo({
                 </Button>
               </form>
               <p className="mt-2 text-xs text-muted-foreground">{t.customHint}</p>
-              {current && (
-                <p className="mt-3 flex flex-wrap items-center gap-x-2 border-t border-border pt-3 text-sm text-muted-foreground">
-                  {t.detectHint}
-                  <Button variant="outline" size="sm" disabled={busy} onClick={detect}>
-                    {detecting ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ScanSearch aria-hidden="true" />
-                    )}
-                    {detecting ? t.detecting : t.detect}
-                  </Button>
-                </p>
-              )}
+              {current && <DetectHint t={t} busy={busy} detecting={detecting} onDetect={detect} />}
             </CollapsibleContent>
           </Collapsible>
         </section>
         {review && (
-          <section
-            aria-labelledby="review-title"
-            className="rounded-lg border border-primary/40 bg-primary/5 p-4"
-          >
-            <h3
-              id="review-title"
-              ref={reviewTitle}
-              tabIndex={-1}
-              className="font-display text-base font-semibold text-foreground focus:outline-none"
-            >
-              {t.reviewTitle}
-            </h3>
-            <p className="text-sm text-muted-foreground">{t.reviewHint}</p>
-            {review.length ? (
-              <ul className="mt-3 grid gap-2">
-                {review.map((f) => (
-                  <li key={f.id} className="flex items-start gap-2 text-sm">
-                    <Checkbox
-                      id={`review-${f.id}`}
-                      className="mt-0.5"
-                      checked={approved.includes(f.id)}
-                      onCheckedChange={(on) =>
-                        setApproved((a) => (on ? [...a, f.id] : a.filter((x) => x !== f.id)))
-                      }
-                    />
-                    <label htmlFor={`review-${f.id}`} className="flex flex-wrap gap-x-2">
-                      <span className="text-foreground">{f.label}</span>
-                      <span className="text-muted-foreground">{f.value}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-3 text-sm text-muted-foreground">{t.nothing}</p>
-            )}
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button disabled={!approved.length || busy} onClick={approve}>
-                <Check aria-hidden="true" />
-                {t.approve}
-              </Button>
-              <Button variant="ghost" onClick={() => setReview(null)}>
-                {t.cancel}
-              </Button>
-            </div>
-          </section>
+          <ReviewPanel
+            t={t}
+            review={review}
+            approved={approved}
+            setApproved={setApproved}
+            busy={busy}
+            titleRef={reviewTitle}
+            onApprove={approve}
+            onCancel={() => setReview(null)}
+          />
         )}
         <section aria-labelledby="step-compare" className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -677,42 +484,16 @@ export function ExtractorDemo({
               </span>
             )}
           </div>
-          <div>
-            {progress ? (
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-full"
-                disabled={stopping}
-                onClick={cancel}
-              >
-                {stopping ? (
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Square aria-hidden="true" />
-                )}
-                {stopping ? t.stopping : t.stop}
-              </Button>
-            ) : images.length ? (
-              <Button
-                size="lg"
-                className="w-full"
-                disabled={busy}
-                onClick={() => runMany(available)}
-              >
-                <Columns3 aria-hidden="true" />
-                {t.compare}
-                {images.length > 1 && ` · ${images.length} ${t.docs}`}
-              </Button>
-            ) : (
-              !docs.length && <p className="text-sm text-muted-foreground">{t.compareHint}</p>
-            )}
-            <p aria-live="polite" className="pt-2 text-sm text-muted-foreground empty:pt-0">
-              {progress
-                ? `${t.engines[progress.engine].tag}: ${t.processing} ${progress.doc}/${images.length}`
-                : null}
-            </p>
-          </div>
+          <RunControls
+            t={t}
+            progress={progress}
+            stopping={stopping}
+            busy={busy}
+            images={images.length}
+            hasDocs={docs.length > 0}
+            onCancel={cancel}
+            onRun={() => runMany(available)}
+          />
           {hasResults && !busy && (
             <aside
               aria-labelledby="results-cta"
@@ -730,256 +511,694 @@ export function ExtractorDemo({
             </aside>
           )}
           {docs.length > 1 && hasResults && (
-            <section
-              aria-labelledby="summary-title"
-              className="rounded-lg border border-border bg-card p-4"
-            >
-              <h3
-                id="summary-title"
-                className="font-display text-base font-semibold text-foreground"
-              >
-                {t.summary}
-              </h3>
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-muted-foreground">
-                      <th scope="col" className="py-1.5 pr-3 font-normal">
-                        {t.cols.doc}
-                      </th>
-                      {ENGINES.map(({ id }) => (
-                        <th key={id} scope="col" className="py-1.5 pr-3 font-normal">
-                          {t.engines[id].tag}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {docs.map((doc) => {
-                      const want = expectedFor(doc);
-                      return (
-                        <tr key={doc.id} className="border-t border-border">
-                          <th scope="row" className="py-1.5 pr-3 text-left font-normal">
-                            <button
-                              type="button"
-                              aria-current={doc.id === currentId || undefined}
-                              onClick={() => setCurrentId(doc.id)}
-                              className="rounded-sm text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:font-semibold"
-                            >
-                              {doc.name}
-                            </button>
-                          </th>
-                          {!doc.url ? (
-                            <td colSpan={ENGINES.length} className="py-1.5 pr-3 text-foreground">
-                              {(() => {
-                                const r = results[doc.id]?.xml;
-                                const g = r && want && score(shown, valuesFor(shown, r, t), want);
-                                return `${t.xml.tag} (XML)${g && g.total > 0 ? ` · ${g.text} ${t.correct}` : ""}`;
-                              })()}
-                            </td>
-                          ) : (
-                            ENGINES.map(({ id }) => {
-                              const r = results[doc.id]?.[id];
-                              if (r?.status !== "done")
-                                return (
-                                  <td key={id} className="py-1.5 pr-3 text-muted-foreground">
-                                    {t.status[r?.status ?? "idle"]}
-                                  </td>
-                                );
-                              const g = want && score(shown, valuesFor(shown, r, t), want);
-                              return (
-                                <td key={id} className="py-1.5 pr-3 tabular-nums text-foreground">
-                                  {g && g.total > 0 && (
-                                    <span className="font-medium">
-                                      {g.text} {t.correct} ·{" "}
-                                    </span>
-                                  )}
-                                  {secs(r.ms)} s
-                                </td>
-                              );
-                            })
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <SummaryTable
+              t={t}
+              docs={docs}
+              results={results}
+              shown={shown}
+              currentId={currentId}
+              onSelect={setCurrentId}
+            />
           )}
           {(current && !current.url
             ? [{ id: "xml" as const, name: XML_NAME, size: "" }]
             : ENGINES
-          ).map(({ id, name, size }) => {
-            const info = id === "xml" ? t.xml : t.engines[id];
-            const r: Result = (currentId !== null && results[currentId]?.[id]) || {
-              status: "idle",
-            };
-            const unsupported = id === "granite" && webgpu === false;
-            const running = r.status === "loading" || r.status === "running";
-            const vals = r.fields && valuesFor(shown, r, t);
-            const found = vals && shown.filter((row) => vals[row.id] !== undefined).length;
-            const graded = vals && expected ? score(shown, vals, expected) : null;
-            return (
-              <section
-                key={id}
-                aria-labelledby={`engine-${id}`}
-                aria-busy={running}
-                className={`rounded-lg border bg-card p-5 transition-colors ${running ? "border-primary/60" : "border-border"}`}
-              >
-                {/* Botones siempre a la derecha, aunque la descripción ocupe varias líneas. */}
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
-                  <div>
-                    <h3
-                      id={`engine-${id}`}
-                      className="font-display text-base font-semibold text-foreground"
-                    >
-                      {info.tag}
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      {name}
-                      {size && ` · ${size}`}
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {unsupported ? t.noWebgpu : info.description}
-                    </p>
-                  </div>
-                  {id !== "xml" && !!images.length && !unsupported && (
-                    <div className="flex flex-col items-end gap-2 sm:flex-row">
-                      {/* Solo si el modelo entregó ubicaciones para este documento. */}
-                      {r.status === "done" && !!r.boxes?.length && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-pressed={overlay === id}
-                          onClick={() => setOverlay(overlay === id ? null : id)}
-                          className="aria-pressed:bg-primary/10 aria-pressed:text-primary"
-                        >
-                          <ScanSearch aria-hidden="true" />
-                          {t.showBoxes}
-                        </Button>
-                      )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy || webgpu === null}
-                        onClick={() => runMany([id])}
-                      >
-                        <Play aria-hidden="true" />
-                        {id === "granite" && !isLoaded("granite") ? t.download : t.run}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                <div aria-live="polite" className="mt-4 text-sm empty:mt-0">
-                  {r.status === "idle" ? null : r.status === "done" ? (
-                    <p className="text-muted-foreground">
-                      {id !== "xml" && (
-                        <>
-                          <span className="font-medium text-foreground">{secs(r.ms)} s</span> ·{" "}
-                        </>
-                      )}
-                      {found}/{shown.length} {t.found}
-                      {graded && graded.total > 0 && (
-                        <>
-                          {" · "}
-                          <span className="font-medium text-foreground">
-                            {graded.text} {t.correct}
-                          </span>
-                        </>
-                      )}
-                      {r.downloaded ? ` · ${t.firstRun}` : ""}
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      <p className="flex items-center gap-2 text-muted-foreground">
-                        {running && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                        {t.status[r.status]}
-                        {r.status === "loading" &&
-                          r.progress != null &&
-                          ` ${Math.round(r.progress * 100)} %`}
-                      </p>
-                      {r.status === "loading" && r.progress != null && (
-                        <Progress value={r.progress * 100} className="h-1.5" />
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {vals && (
-                  <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                    {shown.map((row) => {
-                      const value = vals[row.id];
-                      const want = expected?.[row.id];
-                      const wrong = want !== undefined && !same(value, want);
-                      return (
-                        <div key={row.id} className="contents">
-                          <dt className="text-muted-foreground">{row.label}</dt>
-                          <dd
-                            className={`flex items-start gap-1.5 ${value === undefined ? "text-muted-foreground" : "font-medium text-foreground"}`}
-                          >
-                            {/* Verde/rojo propios: --destructive en modo oscuro casi no contrasta con la tarjeta. */}
-                            {want !== undefined &&
-                              (wrong ? (
-                                <X
-                                  role="img"
-                                  className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400"
-                                  aria-label={t.wrong}
-                                />
-                              ) : (
-                                <Check
-                                  role="img"
-                                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                                  aria-label={t.ok}
-                                />
-                              ))}
-                            <span className="flex flex-col">
-                              {value ?? (
-                                <>
-                                  <span aria-hidden="true">—</span>
-                                  <span className="sr-only">{t.notFound}</span>
-                                </>
-                              )}
-                              {wrong && (
-                                <span className="text-xs font-normal text-muted-foreground">
-                                  {t.expected} {want}
-                                </span>
-                              )}
-                            </span>
-                          </dd>
-                        </div>
-                      );
-                    })}
-                  </dl>
-                )}
-
-                {r.text && (
-                  <Collapsible className="mt-3" defaultOpen={r.status === "running"}>
-                    <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-primary hover:underline">
-                      {t.rawText}
-                      <ChevronDown
-                        className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180"
-                        aria-hidden="true"
-                      />
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">
-                        {r.text}
-                      </pre>
-                    </CollapsibleContent>
-                  </Collapsible>
-                )}
-              </section>
-            );
-          })}
+          ).map(({ id, name, size }) => (
+            <EngineCard
+              key={id}
+              t={t}
+              id={id}
+              name={name}
+              size={size}
+              r={(currentId !== null && results[currentId]?.[id]) || IDLE}
+              shown={shown}
+              expected={expected}
+              webgpu={webgpu}
+              hasImages={images.length > 0}
+              busy={busy}
+              overlay={overlay === id}
+              onOverlay={(engine) => setOverlay(overlay === engine ? null : engine)}
+              onRun={(engine) => runMany([engine])}
+            />
+          ))}
         </section>
       </div>
     </div>
   );
 }
 
-function valuesFor(rows: Row[], r: Result, t: Translations["extractor"]) {
+// Paso 1: el recuadro de carga con la vista previa, las miniaturas de los documentos y los ejemplos.
+function DocStep(props: {
+  t: T;
+  busy: boolean;
+  docs: Doc[];
+  current?: Doc;
+  marks: Mark[] | null;
+  overlay: EngineId | null;
+  preparing: boolean;
+  rejected: boolean;
+  onPick: (files: File[], expected?: Expected[]) => void;
+  onSelect: (id: number) => void;
+}) {
+  const { t, busy, docs, current, marks, overlay, preparing, rejected } = props;
+  const [dragging, setDragging] = useState(false);
+  return (
+    <section
+      aria-labelledby="step-doc"
+      className="flex flex-col gap-4 lg:sticky lg:top-6 lg:self-start"
+    >
+      <StepTitle n={1} id="step-doc">
+        {t.stepDoc}
+      </StepTitle>
+      <label
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          // Pasar sobre la imagen o el texto hijo también dispara dragleave: solo cuenta salir del recuadro.
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          props.onPick([...e.dataTransfer.files]);
+        }}
+        className={`flex flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed bg-card p-4 text-center transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${busy ? "cursor-not-allowed opacity-70" : "cursor-pointer hover:border-primary"} ${dragging ? "border-primary bg-primary/5" : "border-border"} ${current ? "" : "min-h-56"}`}
+      >
+        <input
+          type="file"
+          accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml"
+          multiple
+          className="sr-only"
+          disabled={busy}
+          onChange={(e) => props.onPick([...(e.target.files ?? [])])}
+        />
+        <DropContent t={t} doc={current} marks={marks} overlay={overlay} />
+      </label>
+      <p role="status" className="text-sm text-foreground empty:hidden">
+        {preparing ? t.preparing : rejected ? t.skipped : null}
+      </p>
+      {docs.length > 1 && (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {docs.map((doc) => (
+            <button
+              key={doc.id}
+              type="button"
+              title={doc.name}
+              aria-label={doc.name}
+              aria-pressed={doc.id === current?.id}
+              onClick={() => props.onSelect(doc.id)}
+              className={`m-0.5 h-16 w-14 shrink-0 overflow-hidden rounded border bg-card transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${doc.id === current?.id ? "border-primary ring-2 ring-primary" : "border-border hover:border-primary/60"}`}
+            >
+              {doc.url ? (
+                // biome-ignore lint/performance/noImgElement: blob local del usuario
+                <img src={doc.url} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <FileCode className="mx-auto h-6 w-6 text-primary" aria-hidden="true" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* Sin documento, los ejemplos son la acción principal: casi nadie tiene una factura a mano. */}
+      <Button
+        variant={docs.length ? "outline" : "default"}
+        size={docs.length ? "default" : "lg"}
+        disabled={busy}
+        onClick={async () =>
+          props.onPick(
+            await Promise.all(
+              SAMPLES.map(async ({ file }) => {
+                const blob = await (await fetch(`/ejemplos/${file}`)).blob();
+                return new File([blob], file, { type: blob.type });
+              })
+            ),
+            SAMPLES.map((s) => s.expected)
+          )
+        }
+      >
+        <FileImage aria-hidden="true" />
+        {t.sample}
+      </Button>
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+        {t.privacy}
+      </p>
+    </section>
+  );
+}
+
+// Contenido del recuadro de carga: la invitación a subir, el aviso de XML o la imagen con sus marcas.
+function DropContent(props: { t: T; doc?: Doc; marks: Mark[] | null; overlay: EngineId | null }) {
+  const { t, doc, marks, overlay } = props;
+  if (!doc)
+    return (
+      <>
+        <Upload className="h-8 w-8 text-primary" aria-hidden="true" />
+        <span className="font-medium text-foreground">{t.upload}</span>
+        <span className="text-sm text-muted-foreground">{t.uploadHint}</span>
+      </>
+    );
+  if (!doc.url)
+    return (
+      <>
+        <FileCode className="h-10 w-10 text-primary" aria-hidden="true" />
+        <span className="font-medium text-foreground">{doc.name}</span>
+        <span className="max-w-xs text-sm text-muted-foreground">{t.xml.preview}</span>
+        <span className="text-sm text-muted-foreground">{t.change}</span>
+      </>
+    );
+  return (
+    <>
+      <span className="relative inline-block max-w-full">
+        {/* biome-ignore lint/performance/noImgElement: blob local del usuario, no pasa por next/image */}
+        <img
+          src={doc.url}
+          alt={`${t.preview}: ${doc.name}`}
+          className="block max-h-[28rem] w-auto max-w-full rounded"
+        />
+        {/* Decorativo: los mismos valores se listan en la tarjeta del motor. */}
+        {marks?.map((m) => (
+          <span
+            key={m.label}
+            aria-hidden="true"
+            className="absolute rounded-sm border-2 border-primary bg-primary/10"
+            style={{
+              left: `${m.x * 100}%`,
+              top: `${m.y * 100}%`,
+              width: `${m.w * 100}%`,
+              height: `${m.h * 100}%`,
+            }}
+          >
+            <span className="absolute bottom-full left-0 whitespace-nowrap rounded-sm bg-primary/80 px-1 text-[10px] font-medium leading-4 text-primary-foreground">
+              {m.label}
+            </span>
+          </span>
+        ))}
+      </span>
+      {overlay && marks && (
+        <span className="text-sm text-foreground">
+          {t.engines[overlay].tag}: {marks.reduce((n, m) => n + m.label.split(" · ").length, 0)}{" "}
+          {t.located}
+        </span>
+      )}
+      <span className="text-sm text-muted-foreground">{t.change}</span>
+    </>
+  );
+}
+
+// Paso opcional dentro de "Personalizar": proponer los campos a partir del documento actual.
+function DetectHint(props: { t: T; busy: boolean; detecting: boolean; onDetect: () => void }) {
+  const { t, busy, detecting } = props;
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-x-2 border-t border-border pt-3 text-sm text-muted-foreground">
+      {t.detectHint}
+      <Button variant="outline" size="sm" disabled={busy} onClick={props.onDetect}>
+        {detecting ? (
+          <Loader2 className="animate-spin" aria-hidden="true" />
+        ) : (
+          <ScanSearch aria-hidden="true" />
+        )}
+        {detecting ? t.detecting : t.detect}
+      </Button>
+    </p>
+  );
+}
+
+// Campos detectados en el documento, para aprobar cuáles se extraen.
+function ReviewPanel(props: {
+  t: T;
+  review: Suggestion[];
+  approved: string[];
+  setApproved: Dispatch<SetStateAction<string[]>>;
+  busy: boolean;
+  titleRef: RefObject<HTMLHeadingElement | null>;
+  onApprove: () => void;
+  onCancel: () => void;
+}) {
+  const { t, review, approved, setApproved, busy } = props;
+  return (
+    <section
+      aria-labelledby="review-title"
+      className="rounded-lg border border-primary/40 bg-primary/5 p-4"
+    >
+      <h3
+        id="review-title"
+        ref={props.titleRef}
+        tabIndex={-1}
+        className="font-display text-base font-semibold text-foreground focus:outline-none"
+      >
+        {t.reviewTitle}
+      </h3>
+      <p className="text-sm text-muted-foreground">{t.reviewHint}</p>
+      {review.length ? (
+        <ul className="mt-3 grid gap-2">
+          {review.map((f) => (
+            <li key={f.id} className="flex items-start gap-2 text-sm">
+              <Checkbox
+                id={`review-${f.id}`}
+                className="mt-0.5"
+                checked={approved.includes(f.id)}
+                onCheckedChange={(on) =>
+                  setApproved((a) => (on ? [...a, f.id] : a.filter((x) => x !== f.id)))
+                }
+              />
+              <label htmlFor={`review-${f.id}`} className="flex flex-wrap gap-x-2">
+                <span className="text-foreground">{f.label}</span>
+                <span className="text-muted-foreground">{f.value}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm text-muted-foreground">{t.nothing}</p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button disabled={!approved.length || busy} onClick={props.onApprove}>
+          <Check aria-hidden="true" />
+          {t.approve}
+        </Button>
+        <Button variant="ghost" onClick={props.onCancel}>
+          {t.cancel}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+// Botón principal del paso 3 (comparar o detener) y el avance que se anuncia mientras corre.
+function RunControls(props: {
+  t: T;
+  progress: RunProgress | null;
+  stopping: boolean;
+  busy: boolean;
+  /** Cantidad de documentos con imagen: los XML no pasan por los motores. */
+  images: number;
+  hasDocs: boolean;
+  onCancel: () => void;
+  onRun: () => void;
+}) {
+  const { t, progress, stopping } = props;
+  return (
+    <div>
+      {progress ? (
+        <Button
+          size="lg"
+          variant="outline"
+          className="w-full"
+          disabled={stopping}
+          onClick={props.onCancel}
+        >
+          {stopping ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Square aria-hidden="true" />
+          )}
+          {stopping ? t.stopping : t.stop}
+        </Button>
+      ) : props.images ? (
+        <Button size="lg" className="w-full" disabled={props.busy} onClick={props.onRun}>
+          <Columns3 aria-hidden="true" />
+          {t.compare}
+          {props.images > 1 && ` · ${props.images} ${t.docs}`}
+        </Button>
+      ) : (
+        !props.hasDocs && <p className="text-sm text-muted-foreground">{t.compareHint}</p>
+      )}
+      <p aria-live="polite" className="pt-2 text-sm text-muted-foreground empty:pt-0">
+        {progress
+          ? `${t.engines[progress.engine].tag}: ${t.processing} ${progress.doc}/${props.images}`
+          : null}
+      </p>
+    </div>
+  );
+}
+
+// Resumen por documento y motor, cuando hay más de un documento.
+function SummaryTable(props: {
+  t: T;
+  docs: Doc[];
+  results: Record<number, DocResults>;
+  shown: Row[];
+  currentId: number | null;
+  onSelect: (id: number) => void;
+}) {
+  const { t, docs, results, shown, currentId } = props;
+  const { locale } = useI18n();
+  return (
+    <section
+      aria-labelledby="summary-title"
+      className="rounded-lg border border-border bg-card p-4"
+    >
+      <h3 id="summary-title" className="font-display text-base font-semibold text-foreground">
+        {t.summary}
+      </h3>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-muted-foreground">
+              <th scope="col" className="py-1.5 pr-3 font-normal">
+                {t.cols.doc}
+              </th>
+              {ENGINES.map(({ id }) => (
+                <th key={id} scope="col" className="py-1.5 pr-3 font-normal">
+                  {t.engines[id].tag}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {docs.map((doc) => {
+              const want = expectedFor(t, doc);
+              return (
+                <tr key={doc.id} className="border-t border-border">
+                  <th scope="row" className="py-1.5 pr-3 text-left font-normal">
+                    <button
+                      type="button"
+                      aria-current={doc.id === currentId || undefined}
+                      onClick={() => props.onSelect(doc.id)}
+                      className="rounded-sm text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:font-semibold"
+                    >
+                      {doc.name}
+                    </button>
+                  </th>
+                  {!doc.url ? (
+                    <td colSpan={ENGINES.length} className="py-1.5 pr-3 text-foreground">
+                      {(() => {
+                        const r = results[doc.id]?.xml;
+                        const g = r && want && score(shown, valuesFor(shown, r, t), want);
+                        return `${t.xml.tag} (XML)${g && g.total > 0 ? ` · ${g.text} ${t.correct}` : ""}`;
+                      })()}
+                    </td>
+                  ) : (
+                    ENGINES.map(({ id }) => {
+                      const r = results[doc.id]?.[id];
+                      if (r?.status !== "done")
+                        return (
+                          <td key={id} className="py-1.5 pr-3 text-muted-foreground">
+                            {t.status[r?.status ?? "idle"]}
+                          </td>
+                        );
+                      const g = want && score(shown, valuesFor(shown, r, t), want);
+                      return (
+                        <td key={id} className="py-1.5 pr-3 tabular-nums text-foreground">
+                          {g && g.total > 0 && (
+                            <span className="font-medium">
+                              {g.text} {t.correct} ·{" "}
+                            </span>
+                          )}
+                          {secs(locale, r.ms)} s
+                        </td>
+                      );
+                    })
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// Tarjeta de un motor (o del XML): qué es, sus acciones, su estado y los valores que leyó.
+function EngineCard(props: {
+  t: T;
+  id: SourceId;
+  name: string;
+  size: string;
+  r: Result;
+  shown: Row[];
+  expected: Record<string, string> | null;
+  webgpu: boolean | null;
+  hasImages: boolean;
+  busy: boolean;
+  /** Si las ubicaciones de este motor están dibujadas sobre la imagen. */
+  overlay: boolean;
+  onOverlay: (id: EngineId) => void;
+  onRun: (id: EngineId) => void;
+}) {
+  const { t, id, name, size, r, shown, expected } = props;
+  const info = id === "xml" ? t.xml : t.engines[id];
+  const unsupported = id === "granite" && props.webgpu === false;
+  const running = r.status === "loading" || r.status === "running";
+  const vals = r.fields && valuesFor(shown, r, t);
+  return (
+    <section
+      aria-labelledby={`engine-${id}`}
+      aria-busy={running}
+      className={`rounded-lg border bg-card p-5 transition-colors ${running ? "border-primary/60" : "border-border"}`}
+    >
+      {/* Botones siempre a la derecha, aunque la descripción ocupe varias líneas. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
+        <div>
+          <h3 id={`engine-${id}`} className="font-display text-base font-semibold text-foreground">
+            {info.tag}
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            {name}
+            {size && ` · ${size}`}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {unsupported ? t.noWebgpu : info.description}
+          </p>
+        </div>
+        {id !== "xml" && props.hasImages && !unsupported && (
+          <div className="flex flex-col items-end gap-2 sm:flex-row">
+            {/* Solo si el modelo entregó ubicaciones para este documento. */}
+            {r.status === "done" && !!r.boxes?.length && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={props.overlay}
+                onClick={() => props.onOverlay(id)}
+                className="aria-pressed:bg-primary/10 aria-pressed:text-primary"
+              >
+                <ScanSearch aria-hidden="true" />
+                {t.showBoxes}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={props.busy || props.webgpu === null}
+              onClick={() => props.onRun(id)}
+            >
+              <Play aria-hidden="true" />
+              {id === "granite" && !isLoaded("granite") ? t.download : t.run}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div aria-live="polite" className="mt-4 text-sm empty:mt-0">
+        <EngineStatus
+          t={t}
+          id={id}
+          r={r}
+          shown={shown}
+          vals={vals}
+          expected={expected}
+          running={running}
+        />
+      </div>
+
+      {vals && (
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          {shown.map((row) => (
+            <FieldValue
+              key={row.id}
+              t={t}
+              label={row.label}
+              value={vals[row.id]}
+              want={expected?.[row.id]}
+            />
+          ))}
+        </dl>
+      )}
+
+      {r.text && (
+        <Collapsible className="mt-3" defaultOpen={r.status === "running"}>
+          <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-primary hover:underline">
+            {t.rawText}
+            <ChevronDown
+              className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180"
+              aria-hidden="true"
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">
+              {r.text}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </section>
+  );
+}
+
+// Estado de un motor: nada si no corrió, el avance mientras corre, o el resumen de lo que encontró.
+function EngineStatus(props: {
+  t: T;
+  id: SourceId;
+  r: Result;
+  shown: Row[];
+  vals?: Record<string, string | undefined>;
+  expected: Record<string, string> | null;
+  running: boolean;
+}) {
+  const { t, id, r, shown, vals, expected, running } = props;
+  const { locale } = useI18n();
+  if (r.status === "idle") return null;
+  if (r.status !== "done")
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="flex items-center gap-2 text-muted-foreground">
+          {running && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          {t.status[r.status]}
+          {r.status === "loading" && r.progress != null && ` ${Math.round(r.progress * 100)} %`}
+        </p>
+        {r.status === "loading" && r.progress != null && (
+          <Progress value={r.progress * 100} className="h-1.5" />
+        )}
+      </div>
+    );
+  const found = vals && shown.filter((row) => vals[row.id] !== undefined).length;
+  const graded = vals && expected ? score(shown, vals, expected) : null;
+  return (
+    <p className="text-muted-foreground">
+      {id !== "xml" && (
+        <>
+          <span className="font-medium text-foreground">{secs(locale, r.ms)} s</span> ·{" "}
+        </>
+      )}
+      {found}/{shown.length} {t.found}
+      {graded && graded.total > 0 && (
+        <>
+          {" · "}
+          <span className="font-medium text-foreground">
+            {graded.text} {t.correct}
+          </span>
+        </>
+      )}
+      {r.downloaded ? ` · ${t.firstRun}` : ""}
+    </p>
+  );
+}
+
+// Un valor leído; en las facturas de ejemplo, con ✓/✗ según el valor esperado.
+function FieldValue(props: { t: T; label: string; value?: string; want?: string }) {
+  const { t, label, value, want } = props;
+  const wrong = want !== undefined && !same(value, want);
+  return (
+    <div className="contents">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd
+        className={`flex items-start gap-1.5 ${value === undefined ? "text-muted-foreground" : "font-medium text-foreground"}`}
+      >
+        {/* Verde/rojo propios: --destructive en modo oscuro casi no contrasta con la tarjeta. */}
+        {want !== undefined &&
+          (wrong ? (
+            <X
+              role="img"
+              className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400"
+              aria-label={t.wrong}
+            />
+          ) : (
+            <Check
+              role="img"
+              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+              aria-label={t.ok}
+            />
+          ))}
+        <span className="flex flex-col">
+          {value ?? (
+            <>
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">{t.notFound}</span>
+            </>
+          )}
+          {wrong && (
+            <span className="text-xs font-normal text-muted-foreground">
+              {t.expected} {want}
+            </span>
+          )}
+        </span>
+      </dd>
+    </div>
+  );
+}
+
+function imageDoc(name: string, blob: Blob, expected?: Expected): Doc {
+  return { id: ++seq, name, blob, url: URL.createObjectURL(blob), expected };
+}
+
+// XML del SII → datos exactos, uno por documento del envío. null si no trae ninguno.
+async function readXml(file: File, t: T, expected?: Expected): Promise<Read | null> {
+  const dtes = parseDte(decodeXml(await file.arrayBuffer()));
+  if (!dtes.length) return null;
+  const read: Read = { docs: [], exact: {} };
+  for (const { fields, text } of dtes) {
+    const id = ++seq;
+    const name = dtes.length > 1 ? `${file.name} · ${t.fields.folio} ${fields.folio}` : file.name;
+    read.docs.push({ id, name, expected });
+    read.exact[id] = { xml: { status: "done", text, fields, ms: 0 } };
+  }
+  return read;
+}
+
+// Imágenes tal cual, PDF → una imagen por página, XML → sus datos exactos. null si el archivo no sirve.
+async function readFile(file: File, t: T, expected?: Expected): Promise<Read | null> {
+  if (file.type.startsWith("image/"))
+    return { docs: [imageDoc(file.name, file, expected)], exact: {} };
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+    const { pdfToImages } = await import("@/lib/extractor/pdf");
+    const pages = await pdfToImages(file);
+    const name = (p: number) =>
+      pages.length > 1 ? `${file.name} · ${t.page} ${p + 1}` : file.name;
+    return { docs: pages.map((page, p) => imageDoc(name(p), page)), exact: {} };
+  }
+  if (/xml/.test(file.type) || /\.xml$/i.test(file.name)) return readXml(file, t, expected);
+  return null;
+}
+
+// Fila de exportación de un documento y motor (ninguna si no terminó); montos como número para poder sumar en Excel.
+function exportRow(
+  doc: Doc,
+  { id, name }: { id: SourceId; name: string },
+  r: Result | undefined,
+  shown: Row[],
+  t: T,
+  graded: boolean
+): Cell[][] {
+  if (r?.status !== "done" || !r.fields) return [];
+  const f = r.fields;
+  const vals = valuesFor(shown, r, t);
+  const money: Partial<Record<string, number>> = { neto: f.neto, iva: f.iva, total: f.total };
+  const tag = id === "xml" ? t.xml.tag : t.engines[id].tag;
+  const row: Cell[] = [doc.name, tag, name, Math.round(r.ms ?? 0) / 1000];
+  row.push(...shown.map((s) => (s.id in money ? money[s.id] : vals[s.id])));
+  const want = expectedFor(t, doc);
+  if (graded) row.push(want ? score(shown, vals, want).text : null);
+  return [row];
+}
+
+// Ubicaciones sobre la imagen: la caja más chica donde el propio modelo leyó cada valor.
+function marksFor(shown: Row[], r: Result | undefined, t: T): Mark[] | null {
+  if (!r?.boxes) return null;
+  const vals = valuesFor(shown, r, t);
+  // Si varios valores caen en la misma caja (Granite suele entregar la tabla completa), una sola marca.
+  const byBox = new Map<Box, string[]>();
+  for (const row of shown) {
+    const box = vals[row.id] && locate(r.boxes, vals[row.id] as string);
+    if (box) byBox.set(box, [...(byBox.get(box) ?? []), row.label]);
+  }
+  return [...byBox].map(([box, labels]) => ({ ...box, label: labels.join(" · ") }));
+}
+
+function valuesFor(rows: Row[], r: Result, t: T) {
   const base = r.fields ? values(r.fields, t) : undefined;
   return Object.fromEntries(
     rows.map((row) => [
@@ -1019,7 +1238,7 @@ function score(
   return { total: graded.length, text: `${ok}/${graded.length}` };
 }
 
-function values(f: Fields, t: Translations["extractor"]): Record<FieldKey, string | undefined> {
+function values(f: Fields, t: T): Record<FieldKey, string | undefined> {
   return {
     tipo: f.tipo,
     folio: f.folio,
