@@ -8,5 +8,11 @@ instrumentation-client.ts
 # Common ignores
 node_modules/
 .next/
-.env*.local
+.env
+.env.*
+!.env.example
 .DS_Store
+
+# Notas internas y configuración local de herramientas: nunca al repositorio (es público)
+notas/
+.claude/
