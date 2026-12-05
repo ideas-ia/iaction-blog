@@ -1,7 +1,6 @@
 "use client";
 
-import { renderMarkdown } from "@a2ui/markdown-it";
-import { A2uiSurface, MarkdownContext } from "@a2ui/react";
+import { A2uiSurface } from "@a2ui/react";
 import { MessageProcessor } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import {
@@ -280,12 +279,10 @@ function Workspace() {
                 >
                   {answer.question}
                 </h3>
-                {surface && (
-                  // El texto del modelo se trata como markdown y pasa por un saneador antes de mostrarse.
-                  <MarkdownContext.Provider value={renderMarkdown}>
-                    <A2uiSurface surface={surface} />
-                  </MarkdownContext.Provider>
-                )}
+                {/* Sin renderizador de markdown, a propósito: A2UI muestra el texto tal cual. Con markdown,
+                    una imagen o un enlace escritos en un documento (o por el modelo) se volvían HTML y el
+                    navegador llamaba a servidores ajenos, contra la promesa de que nada sale del equipo. */}
+                {surface && <A2uiSurface surface={surface} />}
                 <p className="text-xs text-muted-foreground">
                   {fill(a.answeredIn, { seconds: (answer.ms / 1000).toFixed(1) })}
                 </p>

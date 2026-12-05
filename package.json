@@ -15,7 +15,6 @@
     "test": "node --test components/*.test.mjs lib/extractor/*.test.ts lib/asistente/*.test.ts"
   },
   "dependencies": {
-    "@a2ui/markdown-it": "0.2.5",
     "@a2ui/react": "0.17.0",
     "@a2ui/web_core": "0.17.0",
     "@huggingface/transformers": "4.3.2",
