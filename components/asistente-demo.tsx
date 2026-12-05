@@ -4,7 +4,16 @@ import { renderMarkdown } from "@a2ui/markdown-it";
 import { A2uiSurface, MarkdownContext } from "@a2ui/react";
 import { MessageProcessor } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import { AudioLines, FileText, Loader2, Mic, Send, Square, Trash2 } from "lucide-react";
+import {
+  AudioLines,
+  FileText,
+  Loader2,
+  Mic,
+  Send,
+  Square,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,10 +28,12 @@ import { assistant, type Doc, MODELS } from "@/lib/asistente/backend";
 import type { ReaderId } from "@/lib/asistente/read-file";
 import { fill } from "@/lib/asistente/text";
 import { useI18n } from "@/lib/i18n-context";
+import { track } from "@/lib/track";
 import type { Translations } from "@/lib/translations";
 
 type Texts = Translations["asistente"];
-type Answered = { surface: string; question: string; ms: number };
+/** `messages`: lo que el asistente le entregó a A2UI, tal cual, para poder mostrarlo. */
+type Answered = { surface: string; question: string; ms: number; messages: unknown[] };
 /** Ejecuta una operación mostrando su avance, su resultado o su error; devuelve si terminó bien. */
 type Run = (label: string, done: string, work: () => Promise<void> | void) => Promise<boolean>;
 
@@ -61,21 +72,39 @@ const A2UI_THEME = {
   "--a2ui-list-padding": "0",
 } as CSSProperties;
 
+// Embudo del demo en la analítica: solo conteos y el tiempo de carga. Nunca documentos, preguntas ni
+// datos del equipo del visitante.
+const DEMO = { demo: "asistente" };
+
+// shortcut: heurística sin medir (la memoria que informa Chromium, o una pantalla táctil sin puntero);
+// ajustar el umbral cuando haya pruebas en teléfonos reales. Solo avisa, no bloquea.
+const looksModest = () =>
+  ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
+  matchMedia("(pointer: coarse) and (hover: none)").matches;
+
 /** Asistente privado de documentos: los modelos se descargan solo cuando el visitante lo activa. */
 export function AsistenteDemo() {
   const a = useI18n().t.asistente;
   const [phase, setPhase] = useState<"idle" | "loading" | "ready">("idle");
   const [progress, setProgress] = useState(0);
   const [failed, setFailed] = useState(false);
+  // Se decide en el navegador, después de pintar: el servidor no conoce el equipo.
+  const [modest, setModest] = useState(false);
+  useEffect(() => setModest(looksModest()), []);
 
   async function activate() {
     setFailed(false);
     setPhase("loading");
+    track("demo_activate", DEMO);
+    const started = performance.now();
     try {
       await assistant.init((done) => setProgress(100 * done));
+      const seconds = String(Math.round((performance.now() - started) / 1000));
+      track("demo_ready", { ...DEMO, seconds });
       setPhase("ready");
     } catch (e) {
       console.error(e);
+      track("demo_error", DEMO);
       setPhase("idle");
       setFailed(true);
     }
@@ -86,10 +115,21 @@ export function AsistenteDemo() {
     <div className="mx-auto w-full max-w-2xl rounded-lg border border-border bg-card p-6">
       {phase === "idle" ? (
         <div className="flex flex-col items-center gap-3 py-6 text-center">
-          <Button size="lg" onClick={activate}>
+          <Button size="lg" onClick={activate} aria-describedby="activate-note activate-warning">
             {a.activate}
           </Button>
-          <p className="text-sm text-muted-foreground">{a.activateNote}</p>
+          <p id="activate-note" className="text-sm text-muted-foreground">
+            {a.activateNote}
+          </p>
+          {modest && (
+            <p id="activate-warning" className="text-sm font-medium">
+              <TriangleAlert
+                className="mr-1.5 inline size-4 align-text-bottom"
+                aria-hidden="true"
+              />
+              {a.modestDevice}
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-3 py-6" role="status">
@@ -152,12 +192,15 @@ function Workspace() {
       })
   );
 
+  const asked = useRef(false);
   const ask = (question: string) =>
     run(a.thinking, "", async () => {
       const surface = `respuesta-${crypto.randomUUID()}`;
       const { messages, ms } = await assistant.ask(question, locale, surface);
       processor.processMessages(messages as Parameters<typeof processor.processMessages>[0]);
-      setAnswers((previous) => [{ surface, question, ms }, ...previous]);
+      setAnswers((previous) => [{ surface, question, ms, messages }, ...previous]);
+      if (!asked.current) track("demo_first_question", DEMO);
+      asked.current = true;
     });
   useEffect(() => {
     askRef.current = ask;
@@ -176,6 +219,7 @@ function Workspace() {
         <p ref={intro} tabIndex={-1} className="outline-offset-4">
           {a.privacy}
         </p>
+        <p className="mt-2 text-muted-foreground">{a.offline}</p>
         <dl
           className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground"
           aria-label={a.models}
@@ -245,6 +289,15 @@ function Workspace() {
                 <p className="text-xs text-muted-foreground">
                   {fill(a.answeredIn, { seconds: (answer.ms / 1000).toFixed(1) })}
                 </p>
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium">{a.viewA2ui}</summary>
+                  <p className="mt-2 text-muted-foreground">{a.a2uiHelp}</p>
+                  {/* Sin alto máximo: una zona con scroll propio no se alcanza con teclado en todos los navegadores.
+                      `wrap-anywhere` y no `break-words`: solo el primero deja que el JSON se angoste en móvil. */}
+                  <pre className="mt-2 whitespace-pre-wrap wrap-anywhere rounded-md border bg-muted p-3 text-xs">
+                    <code>{JSON.stringify(answer.messages, null, 2)}</code>
+                  </pre>
+                </details>
               </article>
             );
           })}

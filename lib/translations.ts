@@ -409,11 +409,15 @@ export const translations = {
       activate: "Activar demo",
       activateNote:
         "Descarga única de unos 700 MB (modelos de lenguaje y de búsqueda). Quedan guardados en tu navegador. Funciona mejor en un computador.",
+      modestDevice:
+        "Este equipo parece un teléfono o tiene poca memoria: los modelos pueden tardar mucho o no llegar a cargar.",
       downloading: "Descargando los modelos…",
       preparing: "Preparando los modelos…",
       errorModel: "No se pudieron descargar los modelos. Revisa tu conexión e inténtalo de nuevo.",
       privacy:
         "Nada de lo que cargues sale de tu equipo: los documentos, el audio y las preguntas se procesan en tu navegador.",
+      offline:
+        "Compruébalo: con los modelos ya cargados puedes desconectar internet, y preguntar o agregar textos sigue funcionando. Los PDF, las imágenes y el audio necesitan conexión la primera vez que los usas.",
       models: "Modelos en uso",
       llm: "Lenguaje",
       embedder: "Búsqueda",
@@ -482,6 +486,9 @@ export const translations = {
       answers: "Respuestas",
       noAnswers: "Las respuestas aparecen aquí, con los fragmentos que se consultaron.",
       answeredIn: "Respondido en {seconds} s",
+      viewA2ui: "Ver A2UI",
+      a2uiHelp:
+        "Estos son los mensajes A2UI que generó el asistente. La página los dibuja como la respuesta de arriba: una tarjeta, sus fuentes y las preguntas sugeridas.",
       errors: {
         emptyDoc: "El documento necesita un título y contenido.",
         noVoice: "No se detectó voz en el audio.",
@@ -983,11 +990,15 @@ export const translations = {
       activate: "Start demo",
       activateNote:
         "One-time download of about 700 MB (language and search models). They stay cached in your browser. Works best on a computer.",
+      modestDevice:
+        "This device looks like a phone or has little memory: the models may take very long or fail to load.",
       downloading: "Downloading the models…",
       preparing: "Preparing the models…",
       errorModel: "The models could not be downloaded. Check your connection and try again.",
       privacy:
         "Nothing you load leaves your device: documents, audio and questions are processed in your browser.",
+      offline:
+        "See for yourself: once the models are loaded you can disconnect from the internet, and asking or adding text keeps working. PDFs, images and audio need a connection the first time you use them.",
       models: "Models in use",
       llm: "Language",
       embedder: "Search",
@@ -1055,6 +1066,9 @@ export const translations = {
       answers: "Answers",
       noAnswers: "Answers appear here, with the fragments that were consulted.",
       answeredIn: "Answered in {seconds} s",
+      viewA2ui: "View A2UI",
+      a2uiHelp:
+        "These are the A2UI messages the assistant generated. The page draws them as the answer above: a card, its sources and the suggested questions.",
       errors: {
         emptyDoc: "The document needs a title and content.",
         noVoice: "No speech was detected in the audio.",
