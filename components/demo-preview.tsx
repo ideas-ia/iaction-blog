@@ -1,4 +1,15 @@
-import { ArrowRight, Banknote, Calendar, Frown, Hash, Meh, Smile, SquareCheck } from "lucide-react";
+import {
+  ArrowRight,
+  AudioLines,
+  Banknote,
+  Calendar,
+  FileText,
+  Frown,
+  Hash,
+  Meh,
+  Smile,
+  SquareCheck,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import type { DemoSlug } from "@/app/[lang]/demos/demos";
 import type { Locale } from "@/lib/translations";
@@ -84,6 +95,29 @@ const previews = (sample: (typeof SAMPLES)[Locale]): Record<DemoSlug, ReactNode>
           <Mood className={cn("size-3.5", mood)} />
         </div>
       ))}
+    </div>
+  ),
+  // Pregunta → respuesta con las fuentes (un documento y una grabación) de donde salió.
+  asistente: (
+    <div className="flex h-full flex-col justify-between gap-2">
+      <span className="w-1/2 self-end rounded-md rounded-br-none bg-primary/15 p-2">
+        <Bar className="bg-primary/60" />
+      </span>
+      <div className="flex flex-col gap-1.5 rounded-sm border border-border bg-card p-2">
+        <Bar className="w-5/6" />
+        <Bar className="w-2/3" />
+        <div className="mt-1 flex gap-1.5">
+          <span className={chip}>
+            <FileText className="size-3 text-primary" />
+            <Bar className="w-8" />
+          </span>
+          <span className={chip}>
+            <AudioLines className="size-3 text-primary" />
+            <Bar className="w-6" />
+            <span className="text-muted-foreground">0:42</span>
+          </span>
+        </div>
+      </div>
     </div>
   ),
   // Transcripción → acuerdos con responsable y fecha.

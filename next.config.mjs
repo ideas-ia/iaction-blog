@@ -13,9 +13,11 @@ const securityHeaders = [
   },
 ];
 
-// Demo de speech: aislamiento cross-origin (hilos WASM) y micrófono, solo en su ruta.
+// Demos con modelos en WASM multihilo y micrófono (speech y asistente): aislamiento cross-origin,
+// solo en sus rutas.
+const isolatedDemos = ["speech", "asistente"];
 const coep = { key: "Cross-Origin-Embedder-Policy", value: "require-corp" };
-const speechHeaders = [
+const isolatedHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   coep,
   { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
@@ -43,11 +45,16 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      { source: "/demos/speech", headers: speechHeaders },
-      { source: "/en/demos/speech", headers: speechHeaders },
-      // speech.iaction.cl/ y /en (ver proxy.ts); también speech.localhost en local.
-      { source: "/", has: [{ type: "host", value: "speech\\..*" }], headers: speechHeaders },
-      { source: "/en", has: [{ type: "host", value: "speech\\..*" }], headers: speechHeaders },
+      ...isolatedDemos.flatMap((slug) => {
+        // speech.iaction.cl/ y /en (ver proxy.ts); también speech.localhost en local.
+        const has = [{ type: "host", value: `${slug}\\..*` }];
+        return [
+          { source: `/demos/${slug}`, headers: isolatedHeaders },
+          { source: `/en/demos/${slug}`, headers: isolatedHeaders },
+          { source: "/", has, headers: isolatedHeaders },
+          { source: "/en", has, headers: isolatedHeaders },
+        ];
+      }),
       // Un worker lanzado desde una página aislada debe declarar COEP en su propio script.
       { source: "/_next/static/:path*", headers: [coep] },
     ];

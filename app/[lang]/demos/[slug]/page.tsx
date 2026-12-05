@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { AsistenteDemo } from "@/components/asistente-demo";
 import { CursorGlow } from "@/components/cursor-glow";
 import { ExtractorDemo } from "@/components/extractor-demo";
 import { SpeechDemo } from "@/components/speech-demo";
@@ -9,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/lib/site";
 import { type Locale, translations } from "@/lib/translations";
 import { type DemoSlug, demoOrigin, demos } from "../demos";
+
+type WideTexts = { badge: string; ctaTitle: string; ctaText: string; cta: string };
 
 export const dynamicParams = false;
 
@@ -44,7 +48,17 @@ export default async function DemoPage({ params }: PageProps<"/[lang]/demos/[slu
   const home = lang === "en" ? `${siteConfig.url}/en` : "/es";
   const request = `${lang === "en" ? "/en" : "/"}?demo=${slug}#contacto`;
 
-  if (slug === "extractor") {
+  // Demos de página ancha: cada una con su insignia, su componente y su llamado a la acción.
+  const wideDemos: Partial<Record<DemoSlug, { texts: WideTexts; demo: ReactNode }>> = {
+    extractor: {
+      texts: t.extractor,
+      demo: <ExtractorDemo t={t.extractor} contactHref={request} />,
+    },
+    asistente: { texts: t.asistente, demo: <AsistenteDemo /> },
+  };
+  const wide = wideDemos[slug as DemoSlug];
+
+  if (wide) {
     return (
       <main className="ai-bg min-h-screen px-4 pb-12 sm:px-6 lg:pb-16">
         <CursorGlow />
@@ -81,20 +95,20 @@ export default async function DemoPage({ params }: PageProps<"/[lang]/demos/[slu
         <div className="mx-auto mt-8 flex max-w-6xl flex-col gap-10 lg:mt-12">
           <header className="flex flex-col items-center gap-4 text-center">
             <span className="rounded-full border border-border px-3 py-1 text-sm text-muted-foreground">
-              {t.extractor.badge}
+              {wide.texts.badge}
             </span>
             <h1 className="text-4xl font-bold sm:text-5xl">{demo.title}</h1>
             <p className="max-w-2xl text-lg text-muted-foreground">{demo.description}</p>
           </header>
-          <ExtractorDemo t={t.extractor} contactHref={request} />
+          {wide.demo}
           <p className="mx-auto max-w-2xl text-center text-sm text-muted-foreground">
             {t.demos.startingPoint}
           </p>
           <section className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card p-8 text-center">
-            <h2 className="font-display text-2xl font-semibold">{t.extractor.ctaTitle}</h2>
-            <p className="max-w-2xl text-muted-foreground">{t.extractor.ctaText}</p>
+            <h2 className="font-display text-2xl font-semibold">{wide.texts.ctaTitle}</h2>
+            <p className="max-w-2xl text-muted-foreground">{wide.texts.ctaText}</p>
             <Button asChild size="lg">
-              <a href={request}>{t.extractor.cta}</a>
+              <a href={request}>{wide.texts.cta}</a>
             </Button>
           </section>
         </div>

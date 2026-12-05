@@ -10,7 +10,7 @@ export function DemosSection({ t, lang }: { t: Translations; lang: Locale }) {
     <section id="demos" className="border-t border-border py-20 lg:py-28">
       <div className="mx-auto max-w-6xl px-6">
         <SectionHeader label={t.demos.label} title={t.demos.title} subtitle={t.demos.subtitle} />
-        <div className="reveal grid gap-6 md:grid-cols-3">
+        <div className="reveal grid gap-6 md:grid-cols-2">
           {Object.entries(demos).map(([slug, { [lang]: demo, ...rest }]) => {
             const live = "live" in rest;
             const id = `demo-${slug}`;

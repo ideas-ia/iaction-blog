@@ -44,6 +44,27 @@ export const demos = {
         "Hi, I'd like to request a demo (or join the waitlist) of Live speech analytics. I'm interested in real-time local transcription with generative AI analysis.",
     },
   },
+  asistente: {
+    live: true,
+    es: {
+      title: "Asistente privado de documentos",
+      preview:
+        "Una pregunta sobre documentos y grabaciones recibe una respuesta con las fuentes de donde salió.",
+      description:
+        "Carga documentos, PDF, fotos o grabaciones y pregunta en lenguaje natural: responde mostrando el fragmento de donde sacó cada dato. Todo corre en tu navegador, sin que nada salga de tu equipo.",
+      message:
+        "Hola, probé el Asistente privado de documentos y me interesa una asesoría para aplicarlo en mi empresa. Queremos consultar [tipo de documentos o grabaciones] y esa información [puede / no puede] salir de la empresa.",
+    },
+    en: {
+      title: "Private document assistant",
+      preview:
+        "A question about documents and recordings gets an answer with the sources it came from.",
+      description:
+        "Load documents, PDFs, photos or recordings and ask in plain language: it answers showing the fragment each fact came from. Everything runs in your browser, and nothing leaves your device.",
+      message:
+        "Hi, I tried the Private document assistant and I'd like a consultation to apply it in my company. We want to query [type of documents or recordings] and that information [can / cannot] leave the company.",
+    },
+  },
   reuniones: {
     es: {
       title: "Resumidor de reuniones",
