@@ -6,10 +6,12 @@ import {
   type ExamId,
   formatClp,
   type Locale,
+  nextSlots,
   type Slot,
   slotLabel,
 } from "./clinic.ts";
 import type { Guardrail, Intent } from "./rules.ts";
+import type { Conversation } from "./state.ts";
 
 export type ReplyContext = {
   exams: ExamId[];
@@ -185,4 +187,25 @@ export function fillReply(modelText: string, ctx: ReplyContext): Reply | null {
     .trim();
   if (!text || /\{[a-z]+\}/.test(text)) return null;
   return { text, quoted: modelText.includes("{precio}") };
+}
+
+/** Contexto de respuesta de una conversación: sus exámenes, horarios libres y el horario elegido. */
+export const replyContext = (c: Conversation, now: Date, locale: Locale): ReplyContext => ({
+  exams: c.exams.value,
+  slots: nextSlots(now),
+  chosenSlot: c.chosen,
+  locale,
+});
+
+/** Lo que ofrece una respuesta: los horarios, si los nombra, para reconocer cuál elige el paciente. */
+export const offeredIn = (text: string, ctx: ReplyContext) =>
+  ctx.slots.length && text.includes(slotLabel(ctx.slots[0], ctx.locale)) ? ctx.slots : [];
+
+/** Respuesta de plantilla para el estado actual de una conversación (sin modelo). */
+export function replyFor(c: Conversation, now: Date, locale: Locale): Reply & { offered: Slot[] } {
+  const ctx = replyContext(c, now, locale);
+  const reply = c.guardrail
+    ? { text: fixedReply(c.guardrail, locale), quoted: false }
+    : templateReply(c.intent?.value ?? null, ctx);
+  return { ...reply, offered: c.chosen ? [] : offeredIn(reply.text, ctx) };
 }
