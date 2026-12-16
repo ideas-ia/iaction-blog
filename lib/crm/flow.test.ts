@@ -273,3 +273,11 @@ test("revisión: emergencias con apóstrofo tipográfico o 'desmayar', día dist
   en.say("I've been waiting 5 days for my results");
   assert.equal(en.c.urgency.value, "high");
 });
+
+test("si las reglas no entienden, el modelo solo desvía la respuesta hacia agendar o cotizar", () => {
+  const a = chat();
+  a.say("hemograma");
+  a.say("sí");
+  a.say("la primera");
+  assert.doesNotMatch(a.say("llevo días con esto", { intent: "prep" }), /^Preparación/);
+});
