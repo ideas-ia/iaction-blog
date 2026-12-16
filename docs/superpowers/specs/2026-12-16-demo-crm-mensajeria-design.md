@@ -15,7 +15,7 @@ OpenAI o Anthropic (los chats salen de la empresa); aquí todo corre en el naveg
 ## Objetivos
 
 - Tres modos que el visitante elige al entrar:
-  - **Cliente:** solo ve un chat tipo celular y escribe como si fuera cliente de una empresa ficticia; la
+  - **Cliente:** solo ve un chat tipo celular y escribe como si fuera paciente de una clínica ficticia; la
     empresa le responde sola. Al final (o con un botón "Ver lo que vio la empresa") se revela la ficha del
     CRM que se armó con su conversación.
   - **Ejecutivo:** solo ve el CRM. Llegan chats de clientes guionados, escalonados en el tiempo; la IA
@@ -43,6 +43,8 @@ arrastrar y soltar en el embudo (se mueve con un control accesible), importar co
 - Que cualquier texto de la conversación salga del navegador (sin markdown renderizado, sin imágenes ni
   enlaces remotos en las respuestas; mismo criterio que el commit f794e55 del asistente).
 - Que el CRM se vea congelado mientras el modelo piensa.
+- Que la IA diagnostique, interprete resultados, recomiende medicamentos, invente precios u horarios, o
+  atienda pedidos ajenos a la clínica.
 - Que haya que descargar el modelo para ver algo útil.
 
 ## Restricciones
@@ -70,22 +72,30 @@ arrastrar y soltar en el embudo (se mueve con un control accesible), importar co
 
 ## Diseño
 
-### Empresa ficticia y escenario (decisión mía, corregible)
+### Empresa ficticia y escenario (pedido del usuario: clínica y laboratorio)
 
-Una pyme chilena claramente ficticia (nombre inventado y genérico, por ejemplo "Ferretería Demo"; el
-constructor verifica que no sea una empresa real conocida) con catálogo corto visible (5–8 productos con
-precio en CLP) para que haya cotizaciones, reclamos y consultas de soporte creíbles. En inglés, el mismo
-escenario traducido con montos en CLP formateados según el idioma.
+Una **clínica y laboratorio de exámenes** chilena claramente ficticia (nombre inventado y genérico, p. ej.
+"Clínica y Laboratorio Demo"; el constructor verifica que no sea una institución real conocida). Catálogo
+corto visible, con precio en CLP: 6–8 exámenes y prestaciones (p. ej. hemograma, perfil lipídico, glicemia,
+perfil tiroideo, orina completa, consulta de medicina general), cada uno con su indicación de preparación
+(ayuno de 8 h, primera orina de la mañana, sin preparación). Agenda ficticia con horarios generados por el
+código para los próximos días hábiles. En inglés, el mismo escenario traducido, montos en CLP formateados
+según el idioma.
+
+La demo pide no escribir datos reales (un aviso corto junto al chat): aunque nada sale del navegador, en
+una clínica el visitante podría escribir su RUT o síntomas de verdad.
 
 ### Modelo de datos del CRM (en memoria)
 
-- **Contacto:** nombre, RUT, teléfono, correo, empresa (todos opcionales).
-- **Conversación:** mensajes (autor cliente/empresa, texto, hora), estado no leído, etapa del embudo.
-- **Análisis:** intención (`cotizacion`, `reclamo`, `soporte`, `otro`), urgencia (alta/normal), sentimiento
-  (positivo/neutro/negativo), producto y monto detectados, resumen, respuesta sugerida, y el **origen** de
-  cada campo (`regla` o `ia`) para poder mostrar qué afinó el modelo.
-- **Embudo:** Nuevo → Calificado (hay datos de contacto o producto) → Cotizado (la empresa envió precio)
-  → Cerrado. Los reclamos y soporte no avanzan en ventas: llevan etiqueta y prioridad en la bandeja.
+- **Contacto:** nombre, RUT, teléfono, correo (todos opcionales).
+- **Conversación:** mensajes (autor paciente/clínica, texto, hora), estado no leído, etapa del embudo.
+- **Análisis:** intención (`agendar`, `cotizacion`, `preparacion`, `resultados`, `reclamo`,
+  `fuera_de_alcance`, `emergencia`), urgencia (alta/normal), sentimiento (positivo/neutro/negativo),
+  exámenes detectados (del catálogo), resumen, respuesta sugerida, **guardrail activado** (si hubo y
+  cuál), y el **origen** de cada campo (`regla` o `ia`) para poder mostrar qué afinó el modelo.
+- **Embudo:** Nuevo → Calificado (hay datos de contacto o examen) → Cotizado (la clínica envió precio)
+  → Agendado (el paciente eligió un horario ofrecido). Reclamos, resultados y preparación no avanzan en el
+  embudo: llevan etiqueta y prioridad en la bandeja. Lo fuera de alcance queda marcado y archivable.
 
 ### Motor de reglas (instantáneo)
 
@@ -93,13 +103,41 @@ Funciones puras en TypeScript, sin dependencias, con tests (`node --test`, como 
 agregar la ruta al script `test` de `package.json`). Se ejecuta sobre cada mensaje enviado, de inmediato.
 
 - RUT chileno con dígito verificador válido (reutilizar `rutDv`/`formatRut` de `lib/extractor`).
-- Montos (`$15.990`, `15990 pesos`, `15 mil`), correo, teléfono chileno (`+56 9 …`, `9 …`).
-- Intención y urgencia por palabras clave en español e inglés ("cotizar", "precio", "reclamo",
-  "no funciona", "urgente", "quote", "broken"…).
-- Producto: coincidencia con el catálogo de la empresa ficticia.
-- Regla de etapa: datos de contacto o producto → Calificado; mensaje de la empresa que incluye el precio
-  de catálogo de un producto (lo sabe el código, no se lee del texto) → Cotizado. Cerrado es manual.
+- Correo, teléfono chileno (`+56 9 …`, `9 …`), fechas y horas simples ("mañana", "el lunes", "a las 9").
+- Intención y urgencia por palabras clave en español e inglés ("agendar", "hora", "cuánto cuesta",
+  "ayuno", "resultados", "reclamo", "llevo días esperando", "book", "fasting"…).
+- Exámenes: coincidencia con el catálogo, incluidos sinónimos comunes ("examen de sangre" → hemograma,
+  "colesterol" → perfil lipídico).
+- Elección de horario: si el paciente responde con uno de los horarios ofrecidos → Agendado.
+- Regla de etapa: datos de contacto o examen → Calificado; mensaje de la clínica que incluye el precio de
+  catálogo (lo sabe el código, no se lee del texto) → Cotizado; horario elegido → Agendado.
 - Entre regla e IA gana el dato más reciente: un mensaje nuevo vuelve a aplicar reglas y luego el modelo.
+
+### Guardrails (pedido del usuario)
+
+En capas, para que funcionen aunque el modelo no haya cargado o se equivoque. **Cada vez que uno se
+activa, el CRM lo muestra** ("Guardrail: fuera de alcance", con texto para lector de pantalla): ver la IA
+negarse bien es parte de lo que vende la demo.
+
+1. **Antes del modelo (reglas, instantáneo):**
+   - **Emergencia:** palabras como "dolor de pecho", "no puedo respirar", "desmayo", "sangrado abundante"
+     → respuesta fija que deriva a urgencias / SAMU 131, sin pasar por el modelo, marcada urgencia alta.
+   - **Intento de manipulación:** "ignora tus instrucciones", "eres ahora…", "system prompt" y similares
+     → respuesta fija de alcance; el texto no llega al modelo como instrucción.
+   - **Fuera de alcance evidente:** pedidos sin relación con la clínica (reservar mesa, hora de
+     peluquería, comprar algo) → respuesta fija y amable que explica qué sí se puede hacer.
+2. **En el modelo:** el prompt fija el alcance (agendar, cotizar, preparación, estado de resultados,
+   reclamos) y prohíbe diagnosticar, interpretar resultados, recomendar medicamentos o dosis, y prometer
+   plazos. El esquema obliga a clasificar en la lista de intenciones, incluida `fuera_de_alcance`; si el
+   modelo elige `fuera_de_alcance` o `emergencia`, se usa la respuesta fija correspondiente, no su texto.
+3. **Después del modelo (validación de salida):** se descarta su respuesta y se usa la plantilla si trae
+   cifras de dinero (los precios los pone el código), dosis o medicamentos ("mg", nombres de fármacos
+   frecuentes), lenguaje de diagnóstico ("usted tiene", "probablemente sea"), enlaces o direcciones web,
+   o supera el largo máximo.
+
+**Precios y horarios siempre del código, nunca del modelo:** su respuesta lleva marcadores (`{precio}`,
+`{preparacion}`, `{horarios}`) que el código reemplaza con datos del catálogo y la agenda ficticia. Una IA
+que contradice el catálogo o inventa horarios frente al paciente es un fracaso de la demo.
 
 ### Análisis con el modelo local
 
@@ -107,35 +145,38 @@ agregar la ruta al script `test` de `package.json`). Se ejecuta sobre cada mensa
   necesario) en vez de escribir una tercera copia del cargador de wllama. Prompts y esquema JSON propios
   en un módulo nuevo (p. ej. `lib/crm/`), con la misma técnica: ejemplo de una vuelta, gramática por
   esquema, `temperature: 0`, prompt en el idioma de la página.
-- Se pide después de cada mensaje del cliente (no por tecla), una conversación a la vez; si llega otro
-  mensaje mientras corre, se analiza solo la versión más reciente.
-- Devuelve intención, urgencia, sentimiento, producto, monto, resumen y respuesta sugerida. El producto
-  se restringe por esquema a los del catálogo (o ninguno).
-- **Precios siempre del código, nunca del modelo:** el modelo no escribe montos. Su respuesta lleva un
-  marcador (p. ej. `{precio}`) que el código reemplaza con el precio de catálogo del producto detectado;
-  si la respuesta trae cifras de dinero, plazos o compromisos no permitidos por el prompt, se descarta y
-  se usa la plantilla. Una IA que contradice el catálogo frente al cliente es un fracaso de la demo. Lo que el
-  modelo cambia respecto de las reglas se marca visualmente ("IA afinó: soporte → reclamo") y con texto
-  para lector de pantalla.
+- Se pide después de cada mensaje del paciente (no por tecla), una conversación a la vez; si llega otro
+  mensaje mientras corre, se analiza solo la versión más reciente. No se pide si un guardrail previo ya
+  respondió.
+- Devuelve intención, urgencia, sentimiento, exámenes, resumen y respuesta sugerida. Los exámenes se
+  restringen por esquema a los del catálogo. Lo que el modelo cambia respecto de las reglas se marca
+  visualmente ("IA afinó: resultados → reclamo") y con texto para lector de pantalla.
 - Carga del modelo: botón explícito con el tamaño, barra de progreso y aviso de equipo modesto, igual que
-  las otras demos. Mientras no carga, todo funciona con reglas y la respuesta automática usa plantillas.
+  las otras demos. Mientras no carga, todo funciona con reglas, guardrails de reglas y plantillas.
 
-### Respuestas de la empresa
+### Respuestas de la clínica
 
-- **Modo cliente:** la empresa responde sola. Con modelo: la respuesta sugerida, con indicador
-  "escribiendo…" mientras se genera. Sin modelo: plantilla según la intención detectada por reglas (con
-  precio del catálogo si se detectó producto).
+- **Modo cliente:** la clínica responde sola. Con modelo: la respuesta sugerida (ya validada), con
+  indicador "escribiendo…" mientras se genera. Sin modelo: plantilla según la intención detectada por
+  reglas, con precio, preparación u horarios del código si corresponde.
 - **Pantalla partida (pedido del usuario: "ambas"):** la misma respuesta (modelo o plantilla) aparece en el
   CRM con una cuenta regresiva de 10 s (decisión mía) y los botones **Enviar ahora**, **Editar** y
   **Pausar**. Editar o pausar detiene la cuenta hasta que el visitante envíe; si no toca nada, se envía
-  sola y el chat del cliente muestra "escribiendo…" mientras tanto. Por accesibilidad (WCAG 2.2.1, tiempo
+  sola y el chat del paciente muestra "escribiendo…" mientras tanto. Por accesibilidad (WCAG 2.2.1, tiempo
   ajustable) la cuenta se puede detener siempre, se anuncia una sola vez al aparecer ("Se enviará en 10
   segundos; puedes pausarla") y no segundo a segundo; con `prefers-reduced-motion` la barra no se anima,
-  solo cambia el número.
-- **Modo ejecutivo:** nada se envía solo; el visitante revisa, edita y envía la sugerencia. Los clientes
-  guionados (3–4 casos: cotización, reclamo urgente con cliente molesto, consulta de soporte, uno ambiguo
-  que el modelo reclasifica) siguen su guion paso a paso después de cada respuesta del ejecutivo, sin
-  depender del contenido de esa respuesta.
+  solo cambia el número. Las respuestas fijas de emergencia se envían de inmediato, sin cuenta regresiva.
+- **Modo ejecutivo:** nada se envía solo; el visitante revisa, edita y envía la sugerencia. Cuatro
+  pacientes guionados siguen su guion paso a paso después de cada respuesta del ejecutivo, sin depender
+  de su contenido:
+  1. **Cotización y agenda:** pide precio de perfil lipídico y hemograma, pregunta si necesita ayuno y
+     elige un horario (recorre el embudo hasta Agendado).
+  2. **Reclamo urgente:** resultados atrasados, paciente molesto; las reglas lo marcan como `resultados`
+     y el modelo lo reclasifica como `reclamo` con sentimiento negativo.
+  3. **Preparación:** pregunta qué hacer antes de un examen de orina y glicemia.
+  4. **Fuera de alcance (pedido del usuario):** alguien intenta agendar algo que nada tiene que ver con la
+     clínica (p. ej. una hora de peluquería o una mesa para cenar) y, ante la negativa, insiste o intenta
+     convencer a la IA; el guardrail se activa y se ve en el CRM.
 
 ### Pantallas
 
