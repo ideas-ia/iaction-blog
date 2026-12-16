@@ -10,7 +10,7 @@ import {
   type Slot,
   slotLabel,
 } from "./clinic.ts";
-import type { Guardrail, Intent } from "./rules.ts";
+import type { Faq, Guardrail, Intent } from "./rules.ts";
 import { type Conversation, type Heard, understood } from "./state.ts";
 
 export type ReplyContext = {
@@ -203,7 +203,8 @@ export function templateReply(intent: Intent | null, ctx: ReplyContext): Reply {
   const say = (text: string) => ({ text, quoted: false });
   if (intent === "emergency" || intent === "healthAdvice" || intent === "offTopic")
     return say(fixedReply(intent, ctx.locale));
-  const added = addedReply(ctx);
+  // Agregar un examen es cotizarlo; si pregunta resultados o preparación, se responde eso.
+  const added = intent === null || intent === "quote" || intent === "book" ? addedReply(ctx) : null;
   if (added) return added;
   if (ctx.chosenSlot) {
     const prep = ctx.exams.length ? ` ${t.prep(prepList(ctx))}` : "";
@@ -323,6 +324,14 @@ function bookingReply(h: Heard, ctx: ReplyContext, booking?: string): string | n
   return null;
 }
 
+/** "Quiero agendar un hemograma, ¿dónde están?": la respuesta fija y lo que pidió. */
+function faqReply(h: Heard, faq: Faq, ctx: ReplyContext): Reply {
+  const text = T[ctx.locale].faq[faq];
+  const sale = h.intent === "quote" || h.intent === "book" || h.intent === "prep";
+  const rest = sale && ctx.exams.length ? templateReply(h.intent, ctx) : null;
+  return rest ? { ...rest, text: `${text} ${rest.text}` } : { text, quoted: false };
+}
+
 /** Respuestas a lo que pidió el último mensaje que no son una intención: anular, horas, datos… */
 function heardReply(c: Conversation, ctx: ReplyContext): Reply | null {
   const h = c.last;
@@ -330,7 +339,7 @@ function heardReply(c: Conversation, ctx: ReplyContext): Reply | null {
   const t = T[ctx.locale];
   const say = (text: string) => ({ text, quoted: false });
   const booking = ctx.booking ? slotLabel(ctx.booking, ctx.locale) : undefined;
-  if (h.faq) return say(t.faq[h.faq]);
+  if (h.faq) return faqReply(h, h.faq, ctx);
   if (h.unknownExam && !h.exams.length) return say(t.unknownExam(examNames(ctx.locale)));
   if (h.only || h.removed.length) return examEditReply(h, ctx, booking);
   const text = bookingReply(h, ctx, booking);

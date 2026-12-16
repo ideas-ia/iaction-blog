@@ -222,6 +222,9 @@ function PatientView({
 }
 
 /** Quita una sola aparición: puede haber otra espera del mismo paciente en la cola. */
+/** Un anuncio igual al anterior no cambia el estado y el lector de pantalla lo callaría. */
+const fresh = (text: string) => (prev: string) => (prev === text ? `${text}\u00a0` : text);
+
 const withoutOne = (ids: string[], id: string) => {
   const i = ids.indexOf(id);
   return i < 0 ? ids : [...ids.slice(0, i), ...ids.slice(i + 1)];
@@ -306,7 +309,7 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
     setPending(({ [id]: _, ...rest }) => rest);
     if (id === YOU) {
       setPhone((p) => [...p, { from: "clinic", text: reply.text }]);
-      setLive(`${clinic}: ${reply.text}`);
+      setLive(fresh(`${clinic}: ${reply.text}`));
       ding("phone");
     }
     const next = (steps.current[id] ?? 0) + 1;
@@ -364,7 +367,8 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
       return updated && patientCount(updated) === forCount ? updated : undefined;
     } catch (e) {
       console.error(e);
-      return null;
+      // Si ya llegó otro mensaje, la plantilla de este quedaría después de la respuesta al nuevo.
+      return stale() ? undefined : null;
     } finally {
       // Quita solo esta espera: puede haber otra del mismo paciente en la cola.
       setThinking((ids) => withoutOne(ids, c.id));
@@ -385,7 +389,7 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
     }
     setPending((p) => ({ ...p, [id]: reply }));
     setLiveSuggestion(
-      seconds ? t.suggestion.announce.replace("{s}", String(seconds)) : t.suggestion.ready
+      fresh(seconds ? t.suggestion.announce.replace("{s}", String(seconds)) : t.suggestion.ready)
     );
     // En "ambos lados" la cuenta corre en la conversación del visitante: se muestra.
     if (id === YOU) setSelected(YOU);
@@ -401,7 +405,9 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
     if (!c) return;
     const changes = sheetChanges(prev, c, t);
     setLive(
-      `${t.announce.message.replace("{name}", c.contact.name ?? c.name).replace("{text}", c.messages.at(-1)?.text ?? "")}${changes ? `. ${t.announce.sheet.replace("{changes}", changes)}` : ""}`
+      fresh(
+        `${t.announce.message.replace("{name}", c.contact.name ?? c.name).replace("{text}", c.messages.at(-1)?.text ?? "")}${changes ? `. ${t.announce.sheet.replace("{changes}", changes)}` : ""}`
+      )
     );
     if (tab === "patient") setNews(true);
     // En el modo paciente el CRM no está a la vista: solo suena el celular.
@@ -428,7 +434,8 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
     dispatch({ type: "stage", id, stage });
   const outgoing = current && pending[current.id];
   const suggestion: ReactNode =
-    current && thinking.includes(current.id) ? (
+    // La respuesta al tiro se muestra aunque el modelo siga completando la ficha.
+    current && thinking.includes(current.id) && !outgoing ? (
       <p className="text-xs italic text-muted-foreground">{t.ai.thinking}</p>
     ) : (
       outgoing &&

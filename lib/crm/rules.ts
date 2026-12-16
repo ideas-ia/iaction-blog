@@ -49,6 +49,7 @@ const GUARDRAILS: [Guardrail, string[]][] = [
       "no puedo respirar",
       "desmayo",
       "me desmaye",
+      "desmayar",
       "sangrado abundante",
       "convulsion",
       "chest pain",
@@ -168,6 +169,8 @@ const INTENTS: [Intent, string[]][] = [
       "quote",
     ],
   ],
+  // Antes de agendar: "¿cuántas horas de ayuno?" pregunta la preparación, no los horarios.
+  ["prep", ["horas de ayuno", "cuantas horas", "hours of fasting", "how many hours"]],
   [
     "book",
     [
@@ -227,7 +230,20 @@ const INTENTS: [Intent, string[]][] = [
 const AFFIRM = ["si", "dale", "ok", "okay", "claro", "por favor", "yes", "sure", "please"];
 
 const FAQS: [Faq, string[]][] = [
-  ["resultsTime", ["cuanto demoran", "cuanto se demoran", "cuanto tardan", "how long", "how soon"]],
+  [
+    "resultsTime",
+    [
+      "cuanto demoran",
+      "cuanto se demoran",
+      "cuanto tardan",
+      "how long for",
+      "how long until",
+      "how long do results",
+      "results ready",
+    ],
+  ],
+  // Antes del horario: "¿atienden con Fonasa?" pregunta por la cobertura.
+  ["insurance", ["fonasa", "isapre", "convenio", "bono", "insurance"]],
   [
     "location",
     [
@@ -252,7 +268,6 @@ const FAQS: [Faq, string[]][] = [
       "open on",
     ],
   ],
-  ["insurance", ["fonasa", "isapre", "convenio", "bono", "insurance"]],
   ["order", ["orden medica", "orden del medico", "medical order", "referral", "prescription"]],
   ["home", ["domicilio", "a la casa", "home visit", "at home"]],
 ];
@@ -260,6 +275,18 @@ const FAQS: [Faq, string[]][] = [
 const CLOSE =
   /^(no|nop|no gracias|gracias|muchas gracias|ok gracias|listo gracias|perfecto gracias|chao|chau|adios|hasta luego|nos vemos|bye|thanks|thank you|no thanks|no thank you)$/;
 const CANCEL = ["cancelar", "cancela", "anular", "anula", "cancel"];
+// En Chile "cancelar" también es pagar: "¿puedo cancelar con tarjeta?".
+const PAY = [
+  "tarjeta",
+  "efectivo",
+  "transferencia",
+  "debito",
+  "credito",
+  "pagar",
+  "pago",
+  "card",
+  "cash",
+];
 const RESCHEDULE = [
   "cambiar la hora",
   "cambiar mi hora",
@@ -275,7 +302,9 @@ const RESCHEDULE = [
   "another time",
 ];
 const OTHER_TIME = [
-  "tarde",
+  "la tarde",
+  "esta tarde",
+  "de tarde",
   "lunes",
   "martes",
   "miercoles",
@@ -294,9 +323,11 @@ const OTHER_TIME = [
   "saturday",
   "sunday",
 ];
-const ONLY = ["solo", "solamente", "only", "just"];
-const REMOVE =
-  /(?:^|[^a-z])(sin|quita|quitar|quitame|saca|sacar|sacame|elimina|no quiero|remove|without|drop)(?=[^a-z])/;
+// "Solo"/"just" seguido del examen: "mejor solo el hemograma", no "solo quiero saber…".
+const ONLY =
+  /(?:^|[^a-z])(?:solo|solamente|only|just) (?:(?:el|la|los|las|un|una|the|a) )?([a-z]+(?: [a-z]+){0,2})/;
+// Sin "sacar" ni "drop": "sacar hora" y "drop by" piden una hora.
+const REMOVE = /(?:^|[^a-z])(sin|quita|quitar|quitame|elimina|no quiero|remove|without)(?=[^a-z])/;
 const UNKNOWN_EXAMS = [
   "embarazo",
   "pcr",
@@ -316,9 +347,28 @@ const UNKNOWN_EXAMS = [
   "mri",
 ];
 
-const URGENT = ["urgente", "llevo", "dias esperando", "urgent", "asap", "waiting for days"];
+const URGENT = [
+  "urgente",
+  "llevo",
+  "dias esperando",
+  "urgent",
+  "asap",
+  "waiting for days",
+  "been waiting",
+];
+const WEEKDAYS = [
+  ["domingo", "sunday"],
+  ["lunes", "monday"],
+  ["martes", "tuesday"],
+  ["miercoles", "wednesday"],
+  ["jueves", "thursday"],
+  ["viernes", "friday"],
+  ["sabado", "saturday"],
+];
 
-const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// El apóstrofo tipográfico (’) es el que ponen por defecto macOS e iOS: "I can’t breathe".
+const normalize = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").toLowerCase();
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const has = (text: string, words: string[]) =>
@@ -335,14 +385,23 @@ const ORDINALS: [number, string[]][] = [
 
 const hourOf = (slot: Slot) => Number(slotTime(slot).split(":")[0]);
 
-/** Horario elegido entre los ofrecidos: "8:30", "8.30", "8 y media", "a las 8", "la segunda". */
+/** Horario elegido entre los ofrecidos; si nombra otro día, no es ninguno de ellos. */
 function chosen(text: string, offered: Slot[]) {
+  const slot = candidate(text, offered);
+  const day = WEEKDAYS.findIndex((names) => has(text, names));
+  return slot && (day < 0 || new Date(slot.at).getDay() === day) ? slot : null;
+}
+
+/** "8:30", "8.30", "8 y media", "a las 8", "la segunda". */
+function candidate(text: string, offered: Slot[]) {
   const times = [...text.matchAll(/\b0?(\d{1,2})[:.](\d{2})\b/g)].map((m) => `${m[1]}:${m[2]}`);
   for (const m of text.matchAll(/\b(\d{1,2}) y (media|cuarto)\b/g))
     times.push(`${m[1]}:${m[2] === "media" ? "30" : "15"}`);
   const exact = offered.find((slot) => times.includes(slotTime(slot)));
   if (exact) return exact;
-  const ordinal = ORDINALS.find(([, words]) => has(text, words))?.[0];
+  // Un ordinal suelto, en un mensaje corto: "es la primera vez que vengo" no elige hora.
+  const short = text.split(/\s+/).length <= 5 && !has(text, ["vez", "veces", "time"]);
+  const ordinal = short ? ORDINALS.find(([, words]) => has(text, words))?.[0] : undefined;
   if (ordinal !== undefined && offered[ordinal]) return offered[ordinal];
   // "a las 8" sin minutos: la primera hora ofrecida de las 8.
   const hour = text.match(/\b(?:a las|at) (\d{1,2})\b(?![:.]\d)/)?.[1];
@@ -360,9 +419,10 @@ function oneTypo(a: string, b: string) {
 }
 
 /** Exámenes nombrados: sinónimo exacto o en plural; las palabras largas aceptan un error de tipeo. */
-function examsIn(t: string): ExamId[] {
+function examsIn(text: string): ExamId[] {
+  const t = text.replace(/tengo una consulta/g, "");
   const words = t.split(/[^a-z]+/).filter((w) => w.length >= 7);
-  return EXAM_IDS.filter((id) => {
+  const found = EXAM_IDS.filter((id) => {
     const synonyms = [...EXAMS[id].synonyms.es, ...EXAMS[id].synonyms.en];
     const plural = synonyms.flatMap((w) => [w, `${w}s`, `${w}es`]);
     if (has(t, plural)) return true;
@@ -370,6 +430,15 @@ function examsIn(t: string): ExamId[] {
     const long = id === "consulta" ? [] : synonyms.filter((w) => w.length >= 7 && !w.includes(" "));
     return long.some((w) => words.some((x) => oneTypo(x, w)));
   });
+  // "El médico me pidió un hemograma": con otro examen, "médico" no es la consulta, salvo que la nombre.
+  const gp = has(t, ["medicina general", "consulta medica", "gp visit"]);
+  return found.length > 1 && !gp ? found.filter((id) => id !== "consulta") : found;
+}
+
+/** Exámenes que siguen a "solo"/"just". */
+function onlyIn(t: string): ExamId[] {
+  const m = t.match(ONLY);
+  return m ? examsIn(m[1]) : [];
 }
 
 /** Exámenes que siguen a "sin", "quita"…, hasta la próxima coma o "quiero". */
@@ -393,6 +462,7 @@ export function applyRules(text: string, offered: Slot[]): RuleResult {
   const intent: Intent | null =
     guardrail === "injection" ? "offTopic" : (guardrail ?? (chosenSlot ? "book" : ruleIntent));
   const urgency = guardrail === "emergency" || has(t, URGENT) ? "high" : "normal";
+  const reschedule = has(t, RESCHEDULE);
   const asksTime = /\b\d{1,2}[:.]\d{2}\b|\b(?:a las|at) \d{1,2}\b/.test(t) || has(t, OTHER_TIME);
   return {
     intent,
@@ -408,10 +478,10 @@ export function applyRules(text: string, offered: Slot[]): RuleResult {
         .trim()
         .replace(/\s+/g, " ")
     ),
-    cancel: has(t, CANCEL),
-    reschedule: has(t, RESCHEDULE),
+    cancel: has(t, CANCEL) && !has(t, PAY) && !reschedule,
+    reschedule,
     missedTime: offered.length > 0 && !chosenSlot && asksTime,
-    only: has(t, ONLY) && exams.length > 0,
+    only: onlyIn(t).length > 0,
     removed,
     unknownExam: has(t, UNKNOWN_EXAMS),
   };

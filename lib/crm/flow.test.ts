@@ -204,3 +204,72 @@ test("la ficha no suma la consulta por 'orden médica' y el modelo no sube la ur
   c.say("llevo días con esto", { intent: "complaint", urgency: "high" });
   assert.equal(c.c.urgency.value, "high");
 });
+
+test("revisión: ordinales, 'cancelar' como pagar, 'sacar hora' y consulta no reservan ni suman de más", () => {
+  const quoted = () => {
+    const a = chat();
+    a.say("hemograma");
+    a.say("sí");
+    return a;
+  };
+  let a = quoted();
+  assert.doesNotMatch(a.say("es la primera vez que vengo, ¿tengo que llevar algo?"), /agendado/);
+  a = quoted();
+  assert.doesNotMatch(a.say("la última vez me atendieron pésimo"), /agendado/);
+  a = quoted();
+  a.say("a las 8:00");
+  assert.doesNotMatch(a.say("¿puedo cancelar con tarjeta?"), /Anulé/);
+  assert.match(a.say("no quiero cancelar, quiero cambiar la hora"), /Horarios disponibles/);
+  assert.notEqual(a.c.booking, null);
+  assert.match(chat().say("quiero sacar hora para un hemograma"), /hemograma \$8\.990/);
+  assert.match(chat("en").say("can I drop by for a blood test tomorrow?"), /complete blood count/);
+  for (const t of [
+    "hola, tengo una consulta: ¿cuánto cuesta el hemograma?",
+    "el médico me pidió un hemograma, ¿cuánto vale?",
+    "my doctor asked for a blood test, how much is it?",
+  ]) {
+    const b = chat(t.startsWith("my") ? "en" : "es");
+    b.say(t);
+    assert.deepEqual(b.c.exams.value, ["hemograma"], t);
+  }
+});
+
+test("revisión: preguntas frecuentes, agregados, 'horas', 'solo' y el modelo cuando las reglas no entienden", () => {
+  assert.match(
+    chat("en").say("how long do I need to fast for the cholesterol test?"),
+    /^Preparation:/
+  );
+  assert.match(chat().say("¿atienden con Fonasa?"), /Fonasa/);
+  const both = chat().say("quiero agendar un hemograma, ¿dónde están?");
+  assert.match(both, /Av\. Demo/);
+  assert.match(both, /hemograma \$8\.990/);
+  let a = chat();
+  a.say("¿cuánto cuesta el perfil lipídico?");
+  assert.match(a.say("¿y los resultados del hemograma que me hice ayer?"), /resultados/);
+  a = chat();
+  a.say("¿cuánto cuesta el colesterol?");
+  assert.match(a.say("¿cuántas horas de ayuno son?"), /^Preparación:/);
+  assert.match(chat().say("solo quiero saber cuánto cuesta el hemograma"), /^Los valores son/);
+  a = chat();
+  a.say("hemograma y glicemia");
+  a.say("¿el hemograma es solo con orden?");
+  assert.deepEqual(a.c.exams.value, ["hemograma", "glicemia"]);
+  // Si las reglas no entendieron, el modelo decide aunque baje de rango.
+  a = chat();
+  a.say("¿cuánto cuesta el hemograma?");
+  a.say("mmm y para pasado temprano se podrá?", { intent: "book" });
+  assert.equal(a.c.last?.intent, "book");
+});
+
+test("revisión: emergencias con apóstrofo tipográfico o 'desmayar', día distinto y 'más tarde'", () => {
+  assert.match(chat("en").say("I can’t breathe"), /SAMU 131/);
+  assert.match(chat().say("me siento muy mal, me voy a desmayar"), /SAMU 131/);
+  const a = chat();
+  a.say("hemograma");
+  a.say("sí");
+  assert.match(a.say("el martes a las 8:30"), /^No me quedan horas/);
+  assert.doesNotMatch(a.say("lo veo más tarde, gracias"), /No me quedan horas/);
+  const en = chat("en");
+  en.say("I've been waiting 5 days for my results");
+  assert.equal(en.c.urgency.value, "high");
+});

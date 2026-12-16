@@ -29,3 +29,21 @@ test("lo ofuscado no conserva el dato original en ningún campo", () => {
   const r = maskText("12.345.678-5 juan@gmail.com +56912345678");
   assert.doesNotMatch(JSON.stringify(r), /12\.?345|juan|1234 ?5678/);
 });
+
+test("RUT, teléfonos y tarjetas escritos de otras formas también se ocultan", () => {
+  for (const raw of [
+    "mi rut es 12.345.678 5",
+    "RUT 12.345.678‐5",
+    "rut 12 345 678-5",
+    "+56 2 2345 6789",
+    "(9) 1234 5678",
+    "9 12 34 56 78",
+    "4111 1111 1111 1111",
+  ]) {
+    const { text, found } = maskText(raw);
+    assert.ok(found.length > 0, raw);
+    assert.doesNotMatch(text, /\d{3}.?\d{2,}.?\d{2,}/, `${raw} → ${text}`);
+  }
+  // Precios y horas no son datos sensibles.
+  assert.equal(maskText("cuesta $29.990 a las 9:15").found.length, 0);
+});

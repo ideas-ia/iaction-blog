@@ -9,8 +9,12 @@ export type Sensitive = {
 
 const EMAIL =
   /\b([A-Za-z0-9])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g;
-const RUT = /(?<![\d.•])(\d{1,2}(?:\.\d{3}){2}|\d{7,8})-([\dkK])\b/g;
-const PHONE = /(?<![\d•])(?:\+?56[\s-]?)?9[\s-]?\d{4}[\s-]?(\d{4})(?!\d)/g;
+// Con puntos o espacios de miles, y guion, guion tipográfico o espacio antes del dígito verificador.
+const RUT = /(?<![\d.•])(\d{1,2}(?:[. ]\d{3}){2}|\d{7,8})[-‐‑– ]([\dkK])\b/g;
+// Celulares (9) y fijos (2 a 8) de 9 dígitos, agrupados de cualquier forma: "(9) 1234 5678", "9 12 34 56 78".
+const PHONE =
+  /(?<![\d•])(?:\+?56[\s-]?)?\(?([2-9])\)?[\s-]?\d{2}[\s-]?\d{2}[\s-]?(\d{2})[\s-]?(\d{2})(?!\d)/g;
+const CARD = /(?<![\d•])\d{4}(?:[\s-]\d{4}){3}(?!\d)/g;
 // Los puntos de miles cortan la secuencia: "$1.250.000" no es un número largo.
 const LONG = /(?<![\d.,•])\d{8,}(?![\d.,])/g;
 
@@ -26,13 +30,16 @@ export function maskText(text: string): { text: string; found: Sensitive[] } {
       keep({ kind: "email", masked: `${first}•••@${domain}` })
     )
     .replace(RUT, (_, rawBody: string, rawDv: string) => {
-      const body = rawBody.replaceAll(".", "");
+      const body = rawBody.replace(/[. ]/g, "");
       const dv = rawDv.toUpperCase();
       let hidden = body.length - 3;
       const masked = formatRut(body, dv).replace(/\d/g, (d) => (hidden-- > 0 ? "•" : d));
       return keep({ kind: "rut", masked, valid: rutDv(body) === dv });
     })
-    .replace(PHONE, (_, last: string) => keep({ kind: "phone", masked: `+56 9 •••• ${last}` }))
+    .replace(CARD, (digits) => keep({ kind: "number", masked: `•••• ${digits.slice(-4)}` }))
+    .replace(PHONE, (_, lead: string, a: string, b: string) =>
+      keep({ kind: "phone", masked: `+56 ${lead} •••• ${a}${b}` })
+    )
     .replace(LONG, (digits) => keep({ kind: "number", masked: `•••• ${digits.slice(-4)}` }));
   return { text: out, found };
 }

@@ -114,7 +114,9 @@ function onPatient(c: Conversation, text: string, now: number): Conversation {
   const contact = { ...c.contact };
   for (const s of masked.found) if (s.kind !== "number") contact[s.kind] = s;
   if (rules.name) contact.name = rules.name;
-  const kept = rules.only ? [] : c.exams.value.filter((id) => !rules.removed.includes(id));
+  // "Solo el X" cambia algo si había otros exámenes.
+  const only = rules.only && c.exams.value.some((id) => !rules.exams.includes(id));
+  const kept = only ? [] : c.exams.value.filter((id) => !rules.removed.includes(id));
   const exams = [...new Set([...kept, ...rules.exams])];
   const data = !!rules.name || masked.found.some((f) => f.kind !== "number");
   const cancelled = rules.cancel ? c.booking : null;
@@ -132,7 +134,7 @@ function onPatient(c: Conversation, text: string, now: number): Conversation {
     chosen: rules.chosenSlot,
     booking: rules.cancel ? null : (rules.chosenSlot ?? c.booking),
     added: rules.exams.filter((id) => !c.exams.value.includes(id)),
-    last: { ...rules, data, cancelled },
+    last: { ...rules, only, data, cancelled },
     // Anular la hora saca al paciente de "agendado" (es el único retroceso automático).
     stage: cancelled ? "quoted" : c.stage,
   });
@@ -197,7 +199,10 @@ function modelMay(c: Conversation, r: ModelOutput) {
       ? from < RANK.indexOf("emergency")
       : allowed && RANK.indexOf(r.intent) > from;
   const urgent = r.urgency === "high" && c.urgency.value !== "high" && (!heard || service);
-  return { accepted, urgent };
+  // La ficha solo escala, pero la respuesta a un mensaje que las reglas no entendieron la decide el
+  // modelo aunque baje: "¿y para mañana temprano?" después de cotizar es agendar.
+  const steers = accepted || (!heard && allowed && c.intent?.value !== "emergency");
+  return { accepted, urgent, steers };
 }
 
 function onModel(c: Conversation, r: ModelOutput): Conversation {
@@ -207,7 +212,7 @@ function onModel(c: Conversation, r: ModelOutput): Conversation {
     if (current) refined.push(field);
     return { value, source: "ai" as const };
   };
-  const { accepted, urgent } = modelMay(c, r);
+  const { accepted, urgent, steers } = modelMay(c, r);
   const next: Conversation = {
     ...c,
     intent: escalate("intent", c.intent, r.intent, accepted),
@@ -220,7 +225,7 @@ function onModel(c: Conversation, r: ModelOutput): Conversation {
         ? null
         : maskText(r.summary).text,
     guardrail: c.guardrail ?? (accepted ? GUARDRAIL_INTENTS[r.intent] : null) ?? null,
-    last: accepted && c.last ? { ...c.last, intent: r.intent } : c.last,
+    last: steers && c.last ? { ...c.last, intent: r.intent } : c.last,
   };
   return qualify({ ...next, refined });
 }
