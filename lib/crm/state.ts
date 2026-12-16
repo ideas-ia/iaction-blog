@@ -1,6 +1,7 @@
 // Estado del CRM simulado. Solo guarda texto ya ofuscado: maskText corre antes que todo lo demás.
 import type { ExamId, Slot } from "./clinic.ts";
 import { maskText, type Sensitive } from "./mask.ts";
+import { unsafeContent } from "./replies.ts";
 import { applyRules, type Guardrail, type Intent } from "./rules.ts";
 
 export type Sentiment = "positive" | "neutral" | "negative";
@@ -129,9 +130,13 @@ function onModel(c: Conversation, r: ModelOutput): Conversation {
     return { value, source: "ai" as const };
   };
   const from = c.intent ? RANK.indexOf(c.intent.value) : -1;
+  // Rechazos (fuera de alcance, consejo de salud) solo si las reglas no entendieron nada: un error del
+  // modelo no rechaza una consulta válida. Emergencia sí escala siempre.
+  const refusal = r.intent === "offTopic" || r.intent === "healthAdvice";
+  const accepted = RANK.indexOf(r.intent) > from && !(refusal && c.intent);
   const next: Conversation = {
     ...c,
-    intent: escalate("intent", c.intent, r.intent, RANK.indexOf(r.intent) > from),
+    intent: escalate("intent", c.intent, r.intent, accepted),
     urgency:
       escalate(
         "urgency",
@@ -140,8 +145,9 @@ function onModel(c: Conversation, r: ModelOutput): Conversation {
         r.urgency === "high" && c.urgency.value !== "high"
       ) ?? c.urgency,
     sentiment: { value: r.sentiment, source: "ai" },
-    summary: r.summary,
-    guardrail: c.guardrail ?? GUARDRAIL_INTENTS[r.intent] ?? null,
+    // El resumen lo ve el ejecutivo: sin montos ni consejos, y con los datos sensibles ofuscados.
+    summary: unsafeContent(r.summary) ? null : maskText(r.summary).text,
+    guardrail: c.guardrail ?? (accepted ? GUARDRAIL_INTENTS[r.intent] : null) ?? null,
   };
   return qualify({ ...next, refined });
 }

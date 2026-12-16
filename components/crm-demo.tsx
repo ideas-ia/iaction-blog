@@ -6,7 +6,9 @@ import { CrmPanel, Sheet } from "@/components/crm/crm-panel";
 import { Phone, type PhoneMessage } from "@/components/crm/phone";
 import { Suggestion } from "@/components/crm/suggestion";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import { CLINIC_NAME, type Locale, nextSlots, slotTime } from "@/lib/crm/clinic";
 import { analyzeWithModel } from "@/lib/crm/model";
 import { greeting, modelReply, type Reply, replyFor } from "@/lib/crm/replies";
@@ -193,6 +195,11 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
   const [selected, setSelected] = useState(mode === "executive" ? SCRIPTS[0].id : YOU);
   const [pending, setPending] = useState<Record<string, Outgoing>>({});
   const [live, setLive] = useState("");
+  // Región aparte, siempre presente: un lector de pantalla no anuncia una región que aparece ya llena.
+  const [liveSuggestion, setLiveSuggestion] = useState("");
+  // Quien necesite más tiempo apaga el envío automático (WCAG 2.2.1).
+  const [autoSend, setAutoSend] = useState(true);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [showSheet, setShowSheet] = useState(false);
   const [tab, setTab] = useState<"patient" | "crm">("patient");
   const [news, setNews] = useState(false);
@@ -202,6 +209,7 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
   const steps = useRef<Record<string, number>>({});
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
+  const seconds = mode === "both" && autoSend ? COUNTDOWN_S : 0;
   const later = (ms: number, fn: () => void) => {
     const id = setTimeout(() => {
       timers.current.delete(id);
@@ -267,10 +275,16 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
     let immediate = c.guardrail === "emergency";
     if (!c.guardrail && isLocalLlmReady()) {
       const forCount = patientCount(c);
+      const stale = () => !alive.current || patientCount(find(c.id) ?? c) !== forCount;
       setThinking((ids) => [...ids, c.id]);
       try {
-        const result = await analyzeWithModel(c.messages, locale);
-        if (!alive.current) return;
+        // En cola: si el paciente ya escribió otra vez, solo se analiza el mensaje más reciente.
+        const job = queue.current.then(() =>
+          stale() ? null : analyzeWithModel(c.messages, locale)
+        );
+        queue.current = job.catch(() => undefined);
+        const result = await job;
+        if (!result || !alive.current) return;
         const updated = dispatch({ type: "model", id: c.id, forCount, result }).find(
           (x) => x.id === c.id
         );
@@ -282,7 +296,11 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
         console.error(e);
         if (!alive.current) return;
       } finally {
-        setThinking((ids) => ids.filter((id) => id !== c.id));
+        // Quita solo esta espera: puede haber otra del mismo paciente en la cola.
+        setThinking((ids) => {
+          const i = ids.indexOf(c.id);
+          return i < 0 ? ids : [...ids.slice(0, i), ...ids.slice(i + 1)];
+        });
       }
     }
     deliver(c.id, reply, immediate);
@@ -300,6 +318,9 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
       return;
     }
     setPending((p) => ({ ...p, [id]: reply }));
+    setLiveSuggestion(
+      seconds ? t.suggestion.announce.replace("{s}", String(seconds)) : t.suggestion.ready
+    );
     // En "ambos lados" la cuenta corre en la conversación del visitante: se muestra.
     if (id === YOU) setSelected(YOU);
   }
@@ -308,6 +329,8 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
     if (!text.trim()) return;
     const prev = find(id);
     if (id === YOU) setPhone((p) => [...p, { from: "patient", text }]);
+    // Un mensaje nuevo deja obsoleta la respuesta propuesta al anterior.
+    setPending(({ [id]: _, ...rest }) => rest);
     const c = dispatch({ type: "patient", id, text, now: Date.now() }).find((x) => x.id === id);
     if (!c) return;
     const changes = sheetChanges(prev, c, t);
@@ -343,9 +366,9 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
       outgoing &&
       current && (
         <Suggestion
-          key={`${current.id}-${current.messages.length}`}
+          key={`${current.id}-${current.messages.length}-${seconds}`}
           text={outgoing.text}
-          seconds={mode === "both" ? COUNTDOWN_S : 0}
+          seconds={seconds}
           t={t}
           onSend={(text) => {
             first();
@@ -385,6 +408,9 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
       <p aria-live="polite" className="sr-only">
         {live}
       </p>
+      <p aria-live="polite" className="sr-only">
+        {liveSuggestion}
+      </p>
       {mode === "patient" && (
         <div className="flex flex-col items-center gap-3">
           {phoneView}
@@ -405,6 +431,12 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
       {mode === "executive" && crmView}
       {mode === "both" && (
         <>
+          <div className="flex items-center gap-2">
+            <Switch id="crm-auto-send" checked={autoSend} onCheckedChange={setAutoSend} />
+            <Label htmlFor="crm-auto-send">
+              {t.suggestion.autoSend.replace("{s}", String(COUNTDOWN_S))}
+            </Label>
+          </div>
           <div className="flex gap-2 lg:hidden">
             {(["patient", "crm"] as const).map((v) => (
               <Button

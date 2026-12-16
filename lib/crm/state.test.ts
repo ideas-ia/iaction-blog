@@ -118,3 +118,25 @@ test("el modelo solo escala: no rebaja la intención ni la urgencia de las regla
   assert.deepEqual(c.refined, []);
   assert.equal(c.stage, "new");
 });
+
+test("el resumen del modelo se descarta si no es seguro y se ofusca si trae datos", () => {
+  const [bad] = run([patient("hola"), model({ summary: "el hemograma cuesta $9.990" }, 1)]);
+  assert.equal(bad.summary, null);
+  const [pii] = run([
+    patient("hola"),
+    model({ summary: "Paciente con RUT 12.345.678-5 pide hora" }, 1),
+  ]);
+  assert.doesNotMatch(pii.summary ?? "", /12\.345/);
+});
+
+test("el modelo no convierte en fuera de alcance algo que las reglas entendieron", () => {
+  const [c] = run([patient("¿cuánto cuesta el hemograma?"), model({ intent: "offTopic" }, 1)]);
+  assert.equal(c.intent?.value, "quote");
+  assert.equal(c.guardrail, null);
+  const [h] = run([patient("¿cuánto cuesta el hemograma?"), model({ intent: "healthAdvice" }, 1)]);
+  assert.equal(h.guardrail, null);
+  const [e] = run([patient("¿cuánto cuesta el hemograma?"), model({ intent: "emergency" }, 1)]);
+  assert.equal(e.guardrail, "emergency");
+  const [unknown] = run([patient("hola, ¿venden zapatillas?"), model({ intent: "offTopic" }, 1)]);
+  assert.equal(unknown.guardrail, "offTopic");
+});

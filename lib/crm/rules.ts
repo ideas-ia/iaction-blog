@@ -161,7 +161,7 @@ const has = (text: string, words: string[]) =>
   words.some((w) => new RegExp(`(^|[^a-z0-9])${escapeRegex(w)}($|[^a-z0-9])`).test(text));
 
 const NAME =
-  /(?:me llamo|mi nombre es|my name is)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)?)/;
+  /(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)?)/;
 
 function chosen(text: string, offered: Slot[]) {
   const times = [...text.matchAll(/\b0?(\d{1,2})[:.](\d{2})\b/g)].map((m) => `${m[1]}:${m[2]}`);

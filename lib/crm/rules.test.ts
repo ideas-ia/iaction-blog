@@ -65,3 +65,8 @@ test("nombre del paciente y mensaje vacío", () => {
   assert.equal(empty.guardrail, null);
   assert.deepEqual(empty.exams, []);
 });
+
+test("reconoce el nombre aunque la frase empiece con mayúscula", () => {
+  assert.equal(applyRules("Me llamo Ana Pérez", []).name, "Ana Pérez");
+  assert.equal(applyRules("My name is Ana Perez", []).name, "Ana Perez");
+});

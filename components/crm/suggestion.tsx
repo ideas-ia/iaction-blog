@@ -39,10 +39,6 @@ export function Suggestion({ text: initial, seconds, onSend, t }: Props) {
 
   return (
     <div className="flex flex-col gap-2 rounded-md border border-dashed border-foreground/30 p-2">
-      {/* Se anuncia una sola vez al aparecer, no en cada segundo. */}
-      <p role="status" className="sr-only">
-        {seconds ? s.announce.replace("{s}", String(seconds)) : s.ready}
-      </p>
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>{s.title}</span>
         {status && <span aria-hidden>{status}</span>}

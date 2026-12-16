@@ -138,6 +138,8 @@ const DRUGS = [
   "aspirina",
   "aspirin",
   "omeprazol",
+  "antiinflamatorio",
+  "anti-inflammatory",
 ];
 const DIAGNOSIS = [
   "usted tiene",
@@ -157,6 +159,7 @@ const DIAGNOSIS = [
 ];
 const UNSAFE_PATTERNS = [
   /\$\s?\d/, // montos: los pone el código
+  /\d{1,3}\.\d{3}/, // montos o RUT sin signo
   /\d[\d.,]*\s?(pesos|clp|lucas)\b/,
   /\d+\s?mg\b/,
   /https?:\/\/|www\./,
@@ -166,7 +169,8 @@ const UNSAFE_PATTERNS = [
 ];
 const MAX_REPLY = 400;
 
-export function isUnsafe(text: string): boolean {
+/** Montos, remedios, diagnósticos, enlaces o datos personales: no se muestran aunque los escriba el modelo. */
+export function unsafeContent(text: string): boolean {
   const t = text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   return (
     text.length > MAX_REPLY ||
@@ -174,6 +178,9 @@ export function isUnsafe(text: string): boolean {
     [...DRUGS, ...DIAGNOSIS].some((w) => t.includes(w))
   );
 }
+
+/** Además, la respuesta al paciente no lleva números: horarios, plazos y precios los pone el código. */
+export const isUnsafe = (text: string) => /\d/.test(text) || unsafeContent(text);
 
 /** Llena los marcadores de la respuesta del modelo; `null` si no es segura o falta un dato. */
 export function fillReply(modelText: string, ctx: ReplyContext): Reply | null {
@@ -210,10 +217,8 @@ export function replyFor(c: Conversation, now: Date, locale: Locale): Reply & { 
   return { ...reply, offered: c.chosen ? [] : offeredIn(reply.text, ctx) };
 }
 
-const MODEL_GUARDRAILS: Intent[] = ["emergency", "healthAdvice", "offTopic"];
-
 /**
- * Respuesta a partir del modelo: guardrail fijo, o su texto si no lleva datos. Con precios, preparación u
+ * Respuesta a partir del modelo: su texto si no lleva datos ni hay guardrail (texto fijo). Con precios, preparación u
  * horarios (marcadores), si no es seguro o si no se aceptó su intención, la plantilla.
  */
 export function modelReply(
@@ -222,10 +227,8 @@ export function modelReply(
   now: Date,
   locale: Locale
 ): Reply & { offered: Slot[] } {
-  if (MODEL_GUARDRAILS.includes(out.intent))
-    return { text: fixedReply(out.intent as Guardrail, locale), quoted: false, offered: [] };
   // shortcut: el modelo de 700M redacta mal alrededor de los marcadores; con un modelo mayor, usar fillReply.
-  const usable = !out.reply.includes("{") && c.intent?.value === out.intent;
+  const usable = !c.guardrail && !out.reply.includes("{") && c.intent?.value === out.intent;
   const filled = usable && fillReply(out.reply, replyContext(c, now, locale));
   return filled ? { ...filled, offered: [] } : replyFor(c, now, locale);
 }

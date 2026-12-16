@@ -599,6 +599,7 @@ export const translations = {
         send: "Enviar",
         announce: "Respuesta sugerida lista. Se enviará en {s} segundos; puedes pausarla.",
         ready: "Respuesta sugerida lista para revisar.",
+        autoSend: "Enviar sola a los {s} s",
       },
       announce: {
         message: "Mensaje de {name}: {text}",
@@ -1289,6 +1290,7 @@ export const translations = {
         send: "Send",
         announce: "Suggested reply ready. It will be sent in {s} seconds; you can pause it.",
         ready: "Suggested reply ready to review.",
+        autoSend: "Send on its own after {s} s",
       },
       announce: {
         message: "Message from {name}: {text}",

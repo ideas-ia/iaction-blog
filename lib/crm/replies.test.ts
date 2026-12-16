@@ -138,12 +138,14 @@ test("el modelo redacta solo respuestas sin datos; con datos, plantilla; con gua
   assert.deepEqual(data, replyFor(c, now, "es"));
   const unsafe = modelReply(c, { ...out, reply: "Cuesta 5000 pesos" }, now, "es");
   assert.deepEqual(unsafe, replyFor(c, now, "es"));
-  const health = modelReply(
-    c,
-    { ...out, intent: "healthAdvice", reply: "Tome paracetamol" },
-    now,
-    "es"
-  );
+  // Un rechazo del modelo cuenta solo si quedó como guardrail en la conversación.
+  const healthOut = { ...out, intent: "healthAdvice", reply: "Te recomiendo descansar." } as const;
+  assert.deepEqual(modelReply(c, healthOut, now, "es"), replyFor(c, now, "es"));
+  const [h] = run([
+    patient("tengo una duda"),
+    { type: "model", id: "p", forCount: 1, result: healthOut },
+  ]);
+  const health = modelReply(h, healthOut, now, "es");
   assert.equal(health.text, fixedReply("healthAdvice", "es"));
   assert.deepEqual(health.offered, []);
   // Si no se aceptó su intención, su texto habla de otra cosa: plantilla.
@@ -154,4 +156,12 @@ test("el modelo redacta solo respuestas sin datos; con datos, plantilla; con gua
     "es"
   );
   assert.deepEqual(other, replyFor(c, now, "es"));
+});
+
+test("el texto del modelo no puede traer números ni sugerir remedios", () => {
+  assert.equal(isUnsafe("Sí, atendemos el sábado de 8:00 a 13:00."), true);
+  assert.equal(isUnsafe("El hemograma vale 12.990"), true);
+  assert.equal(isUnsafe("Estarán listos en 48 horas"), true);
+  assert.equal(isUnsafe("Tome un antiinflamatorio"), true);
+  assert.equal(isUnsafe("Lamentamos la demora, un ejecutivo te contactará."), false);
 });
