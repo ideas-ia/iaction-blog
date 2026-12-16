@@ -12,7 +12,7 @@
     "check": "biome check --write .",
     "prepare": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit",
-    "test": "node --test components/*.test.mjs lib/extractor/*.test.ts lib/asistente/*.test.ts"
+    "test": "node --test components/*.test.mjs lib/extractor/*.test.ts lib/asistente/*.test.ts lib/crm/*.test.ts"
   },
   "dependencies": {
     "@a2ui/react": "0.17.0",

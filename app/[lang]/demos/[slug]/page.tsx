@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AsistenteDemo } from "@/components/asistente-demo";
+import { CrmDemo } from "@/components/crm-demo";
 import { CursorGlow } from "@/components/cursor-glow";
 import { ExtractorDemo } from "@/components/extractor-demo";
 import { SpeechDemo } from "@/components/speech-demo";
@@ -55,6 +56,7 @@ export default async function DemoPage({ params }: PageProps<"/[lang]/demos/[slu
       demo: <ExtractorDemo t={t.extractor} contactHref={request} />,
     },
     asistente: { texts: t.asistente, demo: <AsistenteDemo /> },
+    crm: { texts: t.crm, demo: <CrmDemo /> },
   };
   const wide = wideDemos[slug as DemoSlug];
 
