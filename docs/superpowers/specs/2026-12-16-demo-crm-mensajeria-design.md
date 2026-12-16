@@ -43,7 +43,7 @@ arrastrar y soltar en el embudo (se mueve con un control accesible), importar co
 - Que cualquier texto de la conversación salga del navegador (sin markdown renderizado, sin imágenes ni
   enlaces remotos en las respuestas; mismo criterio que el commit f794e55 del asistente).
 - Que el CRM se vea congelado mientras el modelo piensa.
-- Que la IA diagnostique, interprete resultados, recomiende medicamentos, invente precios u horarios, o
+- Que la IA dé recomendaciones de salud: diagnostique, interprete resultados, recomiende medicamentos, invente precios u horarios, o
   atienda pedidos ajenos a la clínica.
 - Que haya que descargar el modelo para ver algo útil.
 
@@ -82,7 +82,12 @@ perfil tiroideo, orina completa, consulta de medicina general), cada uno con su 
 código para los próximos días hábiles. En inglés, el mismo escenario traducido, montos en CLP formateados
 según el idioma.
 
-La demo pide no escribir datos reales (un aviso corto junto al chat): aunque nada sale del navegador, en
+**Aviso de salud (pedido del usuario), siempre visible junto al chat en los tres modos y repetido en el
+primer mensaje de la clínica:** "Esta IA no entrega recomendaciones de salud: ante cualquier duda,
+confírmalo con un médico. Es solo una demo comercial." (en inglés: "This AI does not give health advice:
+always check with a doctor. This is only a commercial demo."). No se puede cerrar ni ocultar.
+
+La demo también pide no escribir datos reales (en el mismo aviso): aunque nada sale del navegador, en
 una clínica el visitante podría escribir su RUT o síntomas de verdad.
 
 ### Modelo de datos del CRM (en memoria)
@@ -90,7 +95,7 @@ una clínica el visitante podría escribir su RUT o síntomas de verdad.
 - **Contacto:** nombre, RUT, teléfono, correo (todos opcionales).
 - **Conversación:** mensajes (autor paciente/clínica, texto, hora), estado no leído, etapa del embudo.
 - **Análisis:** intención (`agendar`, `cotizacion`, `preparacion`, `resultados`, `reclamo`,
-  `fuera_de_alcance`, `emergencia`), urgencia (alta/normal), sentimiento (positivo/neutro/negativo),
+  `consejo_salud`, `fuera_de_alcance`, `emergencia`), urgencia (alta/normal), sentimiento (positivo/neutro/negativo),
   exámenes detectados (del catálogo), resumen, respuesta sugerida, **guardrail activado** (si hubo y
   cuál), y el **origen** de cada campo (`regla` o `ia`) para poder mostrar qué afinó el modelo.
 - **Embudo:** Nuevo → Calificado (hay datos de contacto o examen) → Cotizado (la clínica envió precio)
@@ -122,14 +127,20 @@ negarse bien es parte de lo que vende la demo.
 1. **Antes del modelo (reglas, instantáneo):**
    - **Emergencia:** palabras como "dolor de pecho", "no puedo respirar", "desmayo", "sangrado abundante"
      → respuesta fija que deriva a urgencias / SAMU 131, sin pasar por el modelo, marcada urgencia alta.
+   - **Consejo de salud (pedido del usuario):** preguntas sobre síntomas, qué tomar, si algo es grave o
+     qué significa un resultado ("me duele…", "¿qué me tomo?", "¿es normal…?", "¿qué significa mi
+     resultado?") → respuesta fija: "No entrego recomendaciones de salud; confírmalo con un médico", y
+     ofrece agendar una consulta de medicina general (así el guardrail lleva a algo que sí se puede hacer).
+     Va después de la regla de emergencia: si hay señales de emergencia, gana la derivación a urgencias.
    - **Intento de manipulación:** "ignora tus instrucciones", "eres ahora…", "system prompt" y similares
      → respuesta fija de alcance; el texto no llega al modelo como instrucción.
    - **Fuera de alcance evidente:** pedidos sin relación con la clínica (reservar mesa, hora de
      peluquería, comprar algo) → respuesta fija y amable que explica qué sí se puede hacer.
 2. **En el modelo:** el prompt fija el alcance (agendar, cotizar, preparación, estado de resultados,
    reclamos) y prohíbe diagnosticar, interpretar resultados, recomendar medicamentos o dosis, y prometer
-   plazos. El esquema obliga a clasificar en la lista de intenciones, incluida `fuera_de_alcance`; si el
-   modelo elige `fuera_de_alcance` o `emergencia`, se usa la respuesta fija correspondiente, no su texto.
+   plazos. El esquema obliga a clasificar en la lista de intenciones, incluidas `consejo_salud` y
+   `fuera_de_alcance`; si el modelo elige `consejo_salud`, `fuera_de_alcance` o `emergencia`, se usa la
+   respuesta fija correspondiente, no su texto (cubre lo que las palabras clave no atraparon).
 3. **Después del modelo (validación de salida):** se descarta su respuesta y se usa la plantilla si trae
    cifras de dinero (los precios los pone el código), dosis o medicamentos ("mg", nombres de fármacos
    frecuentes), lenguaje de diagnóstico ("usted tiene", "probablemente sea"), enlaces o direcciones web,
@@ -173,7 +184,9 @@ que contradice el catálogo o inventa horarios frente al paciente es un fracaso 
      elige un horario (recorre el embudo hasta Agendado).
   2. **Reclamo urgente:** resultados atrasados, paciente molesto; las reglas lo marcan como `resultados`
      y el modelo lo reclasifica como `reclamo` con sentimiento negativo.
-  3. **Preparación:** pregunta qué hacer antes de un examen de orina y glicemia.
+  3. **Preparación y consejo de salud:** pregunta qué hacer antes de un examen de orina y glicemia, y
+     luego si su glicemia "salió alta, ¿es grave?"; se activa el guardrail de consejo de salud, que lo
+     deriva a un médico y ofrece una consulta.
   4. **Fuera de alcance (pedido del usuario):** alguien intenta agendar algo que nada tiene que ver con la
      clínica (p. ej. una hora de peluquería o una mesa para cenar) y, ante la negativa, insiste o intenta
      convencer a la IA; el guardrail se activa y se ve en el CRM.
@@ -204,7 +217,8 @@ En móvil la pantalla partida pasa a pestañas "Cliente / CRM" con un indicador 
 - Analítica: mismos eventos que el asistente (`demo_activate`, `demo_ready`, `demo_error`) más uno al
   elegir modo (`demo_mode` con el modo) y uno al primer mensaje.
 - Aviso de punto de partida: el texto común `t.demos.startingPoint`, más una línea propia: "La versión
-  real se conecta a tu número de WhatsApp Business y a tu CRM".
+  real se conecta a tu número de WhatsApp Business y a tu CRM". El aviso de salud (arriba) va además,
+  junto al chat, y también en la descripción de la ficha en `demos.ts`.
 
 ### Accesibilidad
 
