@@ -61,3 +61,9 @@ export const shot = (user: string, assistant: string): WllamaChatMessage[] => [
   { role: "user", content: user },
   { role: "assistant", content: assistant },
 ];
+
+// shortcut: heurística sin medir (la memoria que informa Chromium, o una pantalla táctil sin puntero);
+// ajustar el umbral cuando haya pruebas en teléfonos reales. Solo avisa, no bloquea.
+export const looksModest = () =>
+  ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
+  matchMedia("(pointer: coarse) and (hover: none)").matches;

@@ -108,21 +108,38 @@ const GUARDRAIL_INTENTS: Partial<Record<Intent, Guardrail>> = {
   offTopic: "offTopic",
 };
 
+// El modelo de 700M se equivoca: solo puede escalar lo que vieron las reglas (intención más grave,
+// urgencia alta). Los exámenes salen solo del catálogo, para no cotizar algo que el paciente no nombró.
+const RANK: Intent[] = [
+  "prep",
+  "book",
+  "quote",
+  "results",
+  "complaint",
+  "offTopic",
+  "healthAdvice",
+  "emergency",
+];
+
 function onModel(c: Conversation, r: ModelOutput): Conversation {
   const refined: Refinable[] = [];
-  const pick = <T>(field: Refinable, current: Sourced<T> | null, value: T, same: boolean) => {
-    if (same && current) return current;
+  const escalate = <T>(field: Refinable, current: Sourced<T> | null, value: T, up: boolean) => {
+    if (!up) return current;
     if (current) refined.push(field);
     return { value, source: "ai" as const };
   };
-  const exams = [...r.exams].sort();
-  const sameExams = exams.join() === [...c.exams.value].sort().join();
+  const from = c.intent ? RANK.indexOf(c.intent.value) : -1;
   const next: Conversation = {
     ...c,
-    intent: pick("intent", c.intent, r.intent, c.intent?.value === r.intent),
-    urgency: pick("urgency", c.urgency, r.urgency, c.urgency.value === r.urgency),
+    intent: escalate("intent", c.intent, r.intent, RANK.indexOf(r.intent) > from),
+    urgency:
+      escalate(
+        "urgency",
+        c.urgency,
+        r.urgency,
+        r.urgency === "high" && c.urgency.value !== "high"
+      ) ?? c.urgency,
     sentiment: { value: r.sentiment, source: "ai" },
-    exams: pick("exams", c.exams, r.exams, sameExams),
     summary: r.summary,
     guardrail: c.guardrail ?? GUARDRAIL_INTENTS[r.intent] ?? null,
   };

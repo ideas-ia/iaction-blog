@@ -105,3 +105,16 @@ test("el cambio manual de etapa siempre gana y lo automático nunca retrocede", 
   s = run([{ type: "stage", id: "p", stage: "new" }], s);
   assert.equal(s[0].stage, "new");
 });
+
+test("el modelo solo escala: no rebaja la intención ni la urgencia de las reglas ni inventa exámenes", () => {
+  const [c] = run([
+    patient("llevo 5 días esperando mis resultados y nadie me responde"),
+    model({ intent: "book", urgency: "normal", exams: ["lipidico"] }, 1),
+  ]);
+  assert.equal(c.intent?.value, "results");
+  assert.equal(c.intent?.source, "rule");
+  assert.equal(c.urgency.value, "high");
+  assert.deepEqual(c.exams.value, []);
+  assert.deepEqual(c.refined, []);
+  assert.equal(c.stage, "new");
+});

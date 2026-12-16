@@ -1,16 +1,26 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { Sparkles, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CrmPanel, Sheet } from "@/components/crm/crm-panel";
 import { Phone, type PhoneMessage } from "@/components/crm/phone";
+import { Suggestion } from "@/components/crm/suggestion";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Progress } from "@/components/ui/progress";
 import { CLINIC_NAME, type Locale, nextSlots, slotTime } from "@/lib/crm/clinic";
-import { greeting, type Reply, replyFor } from "@/lib/crm/replies";
+import { analyzeWithModel } from "@/lib/crm/model";
+import { greeting, modelReply, type Reply, replyFor } from "@/lib/crm/replies";
 import { SCRIPTS } from "@/lib/crm/scripts";
-import { type Action, type Conversation, crmReducer, newConversation } from "@/lib/crm/state";
+import {
+  type Action,
+  type Conversation,
+  crmReducer,
+  newConversation,
+  patientCount,
+} from "@/lib/crm/state";
 import { useI18n } from "@/lib/i18n-context";
+import { isLocalLlmReady, loadLocalLlm, looksModest } from "@/lib/local-llm";
+import { track } from "@/lib/track";
 import type { Translations } from "@/lib/translations";
 import { cn } from "@/lib/utils";
 
@@ -23,11 +33,18 @@ const YOU = "you";
 const TYPING_MS = 900;
 const SCRIPT_GAP_MS = 2000;
 const SCRIPT_NEXT_MS = 1500;
+const COUNTDOWN_S = 10;
+// Embudo en la analítica: solo eventos y el modo, nunca lo que escribe el visitante.
+const DEMO = { demo: "crm" };
 
 /** CRM simulado de una clínica: el visitante elige cómo probarlo y todo corre en su navegador. */
 export function CrmDemo() {
   const t = useI18n().t.crm;
   const [mode, setMode] = useState<Mode | null>(null);
+  const pick = (m: Mode) => {
+    track("demo_mode", { ...DEMO, mode: m });
+    setMode(m);
+  };
 
   return (
     <section className="flex flex-col gap-4">
@@ -38,8 +55,9 @@ export function CrmDemo() {
         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
         {t.healthNotice}
       </p>
+      <AiPanel t={t} />
       {mode === null ? (
-        <ModePicker t={t} onPick={setMode} />
+        <ModePicker t={t} onPick={pick} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -55,6 +73,65 @@ export function CrmDemo() {
       )}
       <p className="text-center text-sm text-muted-foreground">{t.realVersion}</p>
     </section>
+  );
+}
+
+/** Activa el modelo local; mientras tanto responden las reglas y las plantillas. */
+function AiPanel({ t }: { t: T }) {
+  const [phase, setPhase] = useState<"idle" | "loading" | "ready">(() =>
+    isLocalLlmReady() ? "ready" : "idle"
+  );
+  const [progress, setProgress] = useState(0);
+  const [failed, setFailed] = useState(false);
+  // Se decide en el navegador, después de pintar: el servidor no conoce el equipo.
+  const [modest, setModest] = useState(false);
+  useEffect(() => setModest(looksModest()), []);
+
+  async function activate() {
+    setFailed(false);
+    setPhase("loading");
+    track("demo_activate", DEMO);
+    const started = performance.now();
+    try {
+      await loadLocalLlm(setProgress);
+      const seconds = String(Math.round((performance.now() - started) / 1000));
+      track("demo_ready", { ...DEMO, seconds });
+      setPhase("ready");
+    } catch (e) {
+      console.error(e);
+      track("demo_error", DEMO);
+      setPhase("idle");
+      setFailed(true);
+    }
+  }
+
+  if (phase === "ready")
+    return (
+      <p className="flex items-center gap-2 text-sm font-medium">
+        <Sparkles className="size-4 text-primary" aria-hidden />
+        {t.ai.ready}
+      </p>
+    );
+  if (phase === "loading")
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <span>
+          {t.ai.loading} {Math.round(progress)} %
+        </span>
+        <Progress value={progress} aria-label={t.ai.loading} />
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-md border border-border p-3 text-sm">
+      <p className="text-muted-foreground">{t.ai.rulesOnly}</p>
+      <Button size="sm" onClick={activate} aria-describedby="crm-ai-note">
+        {t.ai.activate}
+      </Button>
+      <p id="crm-ai-note" className="text-muted-foreground">
+        {t.ai.activateNote} {modest && <strong className="font-medium">{t.ai.modestDevice}</strong>}
+      </p>
+      {failed && <p role="alert">{t.ai.error}</p>}
+    </div>
   );
 }
 
@@ -119,6 +196,9 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
   const [showSheet, setShowSheet] = useState(false);
   const [tab, setTab] = useState<"patient" | "crm">("patient");
   const [news, setNews] = useState(false);
+  const [thinking, setThinking] = useState<string[]>([]);
+  const alive = useRef(true);
+  const firstSent = useRef(false);
   const steps = useRef<Record<string, number>>({});
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
@@ -129,12 +209,20 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
     }, ms);
     timers.current.add(id);
   };
+  // Al cambiar de modo la sesión se desmonta: nada pendiente (temporizadores, análisis) responde después.
   useEffect(() => {
+    alive.current = true;
     const pendingTimers = timers.current;
     return () => {
+      alive.current = false;
       for (const id of pendingTimers) clearTimeout(id);
     };
   }, []);
+  const first = () => {
+    if (firstSent.current) return;
+    firstSent.current = true;
+    track("demo_first_message", { ...DEMO, mode });
+  };
 
   function dispatch(action: Action) {
     const next = crmReducer(state.current, action);
@@ -173,17 +261,47 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
     }
   }
 
-  function respond(c: Conversation) {
-    const reply = replyFor(c, new Date(), locale);
-    if (c.id !== YOU) {
-      setPending((p) => ({ ...p, [c.id]: reply }));
+  /** Con el modelo listo afina la ficha y redacta; si falla, llega tarde o no es seguro, la plantilla. */
+  async function respond(c: Conversation) {
+    let reply = replyFor(c, new Date(), locale);
+    let immediate = c.guardrail === "emergency";
+    if (!c.guardrail && isLocalLlmReady()) {
+      const forCount = patientCount(c);
+      setThinking((ids) => [...ids, c.id]);
+      try {
+        const result = await analyzeWithModel(c.messages, locale);
+        if (!alive.current) return;
+        const updated = dispatch({ type: "model", id: c.id, forCount, result }).find(
+          (x) => x.id === c.id
+        );
+        // Si el paciente escribió otra vez, responde el análisis de ese mensaje.
+        if (!updated || patientCount(updated) !== forCount) return;
+        reply = modelReply(updated, result, new Date(), locale);
+        immediate = result.intent === "emergency";
+      } catch (e) {
+        console.error(e);
+        if (!alive.current) return;
+      } finally {
+        setThinking((ids) => ids.filter((id) => id !== c.id));
+      }
+    }
+    deliver(c.id, reply, immediate);
+  }
+
+  function deliver(id: string, reply: Outgoing, immediate: boolean) {
+    // Una emergencia se responde de inmediato, sin cuenta regresiva.
+    if (immediate) return sendClinic(id, reply);
+    if (id === YOU && mode === "patient") {
+      setTyping(true);
+      later(TYPING_MS, () => {
+        setTyping(false);
+        sendClinic(id, reply);
+      });
       return;
     }
-    setTyping(true);
-    later(TYPING_MS, () => {
-      setTyping(false);
-      sendClinic(c.id, reply);
-    });
+    setPending((p) => ({ ...p, [id]: reply }));
+    // En "ambos lados" la cuenta corre en la conversación del visitante: se muestra.
+    if (id === YOU) setSelected(YOU);
   }
 
   function sendPatient(id: string, text: string) {
@@ -218,21 +336,34 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
   const onStage = (id: string, stage: Conversation["stage"]) =>
     dispatch({ type: "stage", id, stage });
   const outgoing = current && pending[current.id];
-  const suggestion: ReactNode = outgoing && current && (
-    <ReplyBox
-      key={`${current.id}-${current.messages.length}`}
-      reply={outgoing}
-      t={t}
-      onSend={(text) => sendClinic(current.id, { ...outgoing, text })}
-    />
-  );
+  const suggestion: ReactNode =
+    current && thinking.includes(current.id) ? (
+      <p className="text-xs italic text-muted-foreground">{t.ai.thinking}</p>
+    ) : (
+      outgoing &&
+      current && (
+        <Suggestion
+          key={`${current.id}-${current.messages.length}`}
+          text={outgoing.text}
+          seconds={mode === "both" ? COUNTDOWN_S : 0}
+          t={t}
+          onSend={(text) => {
+            first();
+            sendClinic(current.id, { ...outgoing, text });
+          }}
+        />
+      )
+    );
 
   const phoneView = (
     <Phone
       clinic={clinic}
       messages={phone}
-      typing={typing}
-      onSend={(text) => sendPatient(YOU, text)}
+      typing={typing || thinking.includes(YOU) || (mode === "both" && !!pending[YOU])}
+      onSend={(text) => {
+        first();
+        sendPatient(YOU, text);
+      }}
       t={t}
     />
   );
@@ -302,25 +433,6 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
           </div>
         </>
       )}
-    </div>
-  );
-}
-
-/** Respuesta propuesta que el ejecutivo revisa, edita y envía. */
-function ReplyBox({ reply, t, onSend }: { reply: Outgoing; t: T; onSend: (text: string) => void }) {
-  const [text, setText] = useState(reply.text);
-  return (
-    <div className="flex flex-col gap-2 rounded-md border border-dashed border-foreground/30 p-2">
-      <span className="text-xs text-muted-foreground">{t.suggestion.title}</span>
-      <Textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        aria-label={t.suggestion.title}
-        rows={3}
-      />
-      <Button size="sm" className="self-end" onClick={() => text.trim() && onSend(text)}>
-        {t.suggestion.send}
-      </Button>
     </div>
   );
 }

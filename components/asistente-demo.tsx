@@ -27,6 +27,7 @@ import { assistant, type Doc, MODELS } from "@/lib/asistente/backend";
 import type { ReaderId } from "@/lib/asistente/read-file";
 import { fill } from "@/lib/asistente/text";
 import { useI18n } from "@/lib/i18n-context";
+import { looksModest } from "@/lib/local-llm";
 import { track } from "@/lib/track";
 import type { Translations } from "@/lib/translations";
 
@@ -74,12 +75,6 @@ const A2UI_THEME = {
 // Embudo del demo en la analítica: solo conteos y el tiempo de carga. Nunca documentos, preguntas ni
 // datos del equipo del visitante.
 const DEMO = { demo: "asistente" };
-
-// shortcut: heurística sin medir (la memoria que informa Chromium, o una pantalla táctil sin puntero);
-// ajustar el umbral cuando haya pruebas en teléfonos reales. Solo avisa, no bloquea.
-const looksModest = () =>
-  ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
-  matchMedia("(pointer: coarse) and (hover: none)").matches;
 
 /** Asistente privado de documentos: los modelos se descargan solo cuando el visitante lo activa. */
 export function AsistenteDemo() {

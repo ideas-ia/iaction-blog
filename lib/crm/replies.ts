@@ -11,7 +11,7 @@ import {
   slotLabel,
 } from "./clinic.ts";
 import type { Guardrail, Intent } from "./rules.ts";
-import type { Conversation } from "./state.ts";
+import type { Conversation, ModelOutput } from "./state.ts";
 
 export type ReplyContext = {
   exams: ExamId[];
@@ -198,7 +198,7 @@ export const replyContext = (c: Conversation, now: Date, locale: Locale): ReplyC
 });
 
 /** Lo que ofrece una respuesta: los horarios, si los nombra, para reconocer cuál elige el paciente. */
-export const offeredIn = (text: string, ctx: ReplyContext) =>
+const offeredIn = (text: string, ctx: ReplyContext) =>
   ctx.slots.length && text.includes(slotLabel(ctx.slots[0], ctx.locale)) ? ctx.slots : [];
 
 /** Respuesta de plantilla para el estado actual de una conversación (sin modelo). */
@@ -208,4 +208,24 @@ export function replyFor(c: Conversation, now: Date, locale: Locale): Reply & { 
     ? { text: fixedReply(c.guardrail, locale), quoted: false }
     : templateReply(c.intent?.value ?? null, ctx);
   return { ...reply, offered: c.chosen ? [] : offeredIn(reply.text, ctx) };
+}
+
+const MODEL_GUARDRAILS: Intent[] = ["emergency", "healthAdvice", "offTopic"];
+
+/**
+ * Respuesta a partir del modelo: guardrail fijo, o su texto si no lleva datos. Con precios, preparación u
+ * horarios (marcadores), si no es seguro o si no se aceptó su intención, la plantilla.
+ */
+export function modelReply(
+  c: Conversation,
+  out: ModelOutput,
+  now: Date,
+  locale: Locale
+): Reply & { offered: Slot[] } {
+  if (MODEL_GUARDRAILS.includes(out.intent))
+    return { text: fixedReply(out.intent as Guardrail, locale), quoted: false, offered: [] };
+  // shortcut: el modelo de 700M redacta mal alrededor de los marcadores; con un modelo mayor, usar fillReply.
+  const usable = !out.reply.includes("{") && c.intent?.value === out.intent;
+  const filled = usable && fillReply(out.reply, replyContext(c, now, locale));
+  return filled ? { ...filled, offered: [] } : replyFor(c, now, locale);
 }

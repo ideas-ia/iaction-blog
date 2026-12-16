@@ -55,6 +55,7 @@ Reglas de la respuesta:
 - Nunca escribas montos, fechas ni horarios: usa los marcadores {precio}, {preparacion} y {horarios}, que el sistema reemplaza con datos reales.
 - Los datos personales vienen ocultos con •; no los repitas.
 - Si pide algo ajeno a la clínica, la intención es "fuera de alcance"; si pide consejo de salud, "consejo de salud"; si hay señales de emergencia, "emergencia".
+- Si se queja de una espera, de la atención o de que nadie le responde, la intención es "reclamo".
 Catálogo: ${exams}.`,
     example: {
       user: "Paciente: Hola, ¿cuánto cuesta el examen de colesterol?",
@@ -101,6 +102,7 @@ Reply rules:
 - Never write amounts, dates or times: use the placeholders {precio}, {preparacion} and {horarios}, which the system replaces with real data.
 - Personal data comes hidden with •; don't repeat it.
 - If they ask for something unrelated to the clinic, the intent is "off topic"; if they ask for health advice, "health advice"; if there are signs of an emergency, "emergency".
+- If they complain about a wait, the service or that nobody answers them, the intent is "complaint".
 Catalog: ${exams}.`,
     example: {
       user: "Patient: Hi, how much is the cholesterol test?",

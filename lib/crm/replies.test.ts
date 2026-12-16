@@ -7,11 +7,18 @@ import {
   fixedReply,
   greeting,
   isUnsafe,
+  modelReply,
   type ReplyContext,
   replyFor,
   templateReply,
 } from "./replies.ts";
-import { type Action, type Conversation, crmReducer, newConversation } from "./state.ts";
+import {
+  type Action,
+  type Conversation,
+  crmReducer,
+  type ModelOutput,
+  newConversation,
+} from "./state.ts";
 
 const run = (actions: Action[]): Conversation[] =>
   actions.reduce(crmReducer, [newConversation("p", "Tú")]);
@@ -111,4 +118,40 @@ test("al elegir un horario ofrecido se confirma sin ofrecer otros", () => {
     patient("a las 8:00", 3),
   ])[0];
   assert.deepEqual(replyFor(first, now, "es").offered, []);
+});
+
+test("el modelo redacta solo respuestas sin datos; con datos, plantilla; con guardrail, texto fijo", () => {
+  const now = new Date(2026, 11, 18, 20);
+  const c = run([patient("¿cuánto cuesta el colesterol?")])[0];
+  const out = {
+    intent: "quote",
+    urgency: "normal",
+    sentiment: "neutral",
+    exams: ["lipidico"],
+    summary: "",
+    reply: "",
+  } satisfies ModelOutput;
+  const own = modelReply(c, { ...out, reply: "Con gusto te ayudo con eso." }, now, "es");
+  assert.deepEqual(own, { text: "Con gusto te ayudo con eso.", quoted: false, offered: [] });
+  // Con marcadores el modelo de 700M redacta mal: los datos van en la plantilla.
+  const data = modelReply(c, { ...out, reply: "Claro: {precio}. {horarios}" }, now, "es");
+  assert.deepEqual(data, replyFor(c, now, "es"));
+  const unsafe = modelReply(c, { ...out, reply: "Cuesta 5000 pesos" }, now, "es");
+  assert.deepEqual(unsafe, replyFor(c, now, "es"));
+  const health = modelReply(
+    c,
+    { ...out, intent: "healthAdvice", reply: "Tome paracetamol" },
+    now,
+    "es"
+  );
+  assert.equal(health.text, fixedReply("healthAdvice", "es"));
+  assert.deepEqual(health.offered, []);
+  // Si no se aceptó su intención, su texto habla de otra cosa: plantilla.
+  const other = modelReply(
+    c,
+    { ...out, intent: "book", reply: "Te agendo de inmediato." },
+    now,
+    "es"
+  );
+  assert.deepEqual(other, replyFor(c, now, "es"));
 });
