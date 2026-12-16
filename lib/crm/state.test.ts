@@ -23,7 +23,6 @@ const model = (over: Partial<ModelOutput>, forCount: number): Action => ({
     sentiment: "negative",
     exams: [],
     summary: "Reclama por resultados atrasados.",
-    reply: "Lo revisamos.",
     ...over,
   },
 });

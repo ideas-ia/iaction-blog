@@ -12,7 +12,7 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { CLINIC_NAME, type Locale, nextSlots, slotTime } from "@/lib/crm/clinic";
 import { analyzeWithModel } from "@/lib/crm/model";
-import { greets, modelReply, type Reply, replyFor } from "@/lib/crm/replies";
+import { greets, type Reply, replyFor, rulesHeard } from "@/lib/crm/replies";
 import { SCRIPTS } from "@/lib/crm/scripts";
 import {
   type Action,
@@ -20,6 +20,7 @@ import {
   crmReducer,
   newConversation,
   patientCount,
+  type Stage,
 } from "@/lib/crm/state";
 import { useI18n } from "@/lib/i18n-context";
 import { isLocalLlmReady, loadLocalLlm, looksModest } from "@/lib/local-llm";
@@ -189,6 +190,43 @@ function sheetChanges(prev: Conversation | undefined, next: Conversation, t: T) 
   return changes.join(", ");
 }
 
+/** Modo paciente: el celular y, a pedido, la ficha que vio la clínica (al costado en escritorio). */
+function PatientView({
+  phone,
+  you,
+  t,
+  onStage,
+}: {
+  phone: ReactNode;
+  you: Conversation | undefined;
+  t: T;
+  onStage: (s: Stage) => void;
+}) {
+  const { locale } = useI18n();
+  const [showSheet, setShowSheet] = useState(false);
+  return (
+    <div className="flex flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">
+      {phone}
+      <div className="flex w-full max-w-sm flex-col items-center gap-3 lg:items-start">
+        <Button variant="outline" onClick={() => setShowSheet((s) => !s)} aria-expanded={showSheet}>
+          {showSheet ? t.hideSheet : t.showSheet}
+        </Button>
+        {showSheet && you && (
+          <div className="w-full rounded-lg border border-border bg-card p-4">
+            <Sheet c={you} t={t} locale={locale} onStage={onStage} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Quita una sola aparición: puede haber otra espera del mismo paciente en la cola. */
+const withoutOne = (ids: string[], id: string) => {
+  const i = ids.indexOf(id);
+  return i < 0 ? ids : [...ids.slice(0, i), ...ids.slice(i + 1)];
+};
+
 function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
   const { locale } = useI18n();
   const clinic = CLINIC_NAME[locale];
@@ -206,7 +244,6 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
   // Quien necesite más tiempo apaga el envío automático (WCAG 2.2.1).
   const [autoSend, setAutoSend] = useState(true);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const [showSheet, setShowSheet] = useState(false);
   const [tab, setTab] = useState<"patient" | "crm">("patient");
   const [news, setNews] = useState(false);
   const [thinking, setThinking] = useState<string[]>([]);
@@ -280,44 +317,62 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
     }
   }
 
-  /** Con el modelo listo afina la ficha y redacta; si falla, llega tarde o no es seguro, la plantilla. */
+  /**
+   * Si las reglas entendieron el mensaje, se responde al tiro y el modelo solo completa la ficha. Si no,
+   * se espera al modelo (puede ser un reclamo, una consulta fuera de tema o una emergencia).
+   */
   async function respond(c: Conversation) {
-    let reply = replyFor(c, new Date(), locale);
-    let immediate = c.guardrail === "emergency";
-    if (!c.guardrail && !greets(c) && isLocalLlmReady()) {
-      const forCount = patientCount(c);
-      const stale = () => !alive.current || patientCount(find(c.id) ?? c) !== forCount;
-      setThinking((ids) => [...ids, c.id]);
-      try {
-        // En cola: si el paciente ya escribió otra vez, solo se analiza el mensaje más reciente.
-        const job = queue.current.then(() =>
-          stale() ? null : analyzeWithModel(c.messages, locale)
-        );
-        queue.current = job.catch(() => undefined);
-        const result = await job;
-        if (!result || !alive.current) return;
-        const updated = dispatch({ type: "model", id: c.id, forCount, result }).find(
-          (x) => x.id === c.id
-        );
-        // Si el paciente escribió otra vez, responde el análisis de ese mensaje.
-        if (!updated || patientCount(updated) !== forCount) return;
-        reply = modelReply(updated, result, new Date(), locale);
-        immediate = result.intent === "emergency";
-      } catch (e) {
-        console.error(e);
-        if (!alive.current) return;
-      } finally {
-        // Quita solo esta espera: puede haber otra del mismo paciente en la cola.
-        setThinking((ids) => {
-          const i = ids.indexOf(c.id);
-          return i < 0 ? ids : [...ids.slice(0, i), ...ids.slice(i + 1)];
-        });
-      }
+    const useModel = !c.guardrail && !greets(c) && isLocalLlmReady();
+    const instant = !useModel || rulesHeard(c);
+    if (instant) deliver(c.id, replyFor(c, new Date(), locale), c.guardrail === "emergency");
+    // El celular "escribe" solo mientras de verdad se espera la respuesta.
+    else if (c.id === YOU) setTyping(true);
+    if (!useModel) return;
+    const updated = await analyze(c);
+    // Falló el modelo y nadie respondió: la plantilla.
+    if (updated === null && !instant && alive.current)
+      return deliver(c.id, replyFor(c, new Date(), locale), false);
+    if (updated) afterModel(c, updated, instant);
+  }
+
+  function afterModel(c: Conversation, updated: Conversation, instant: boolean) {
+    const reply = replyFor(updated, new Date(), locale);
+    const emergency = updated.guardrail === "emergency";
+    if (!instant) return deliver(c.id, reply, emergency);
+    // Ya respondió la plantilla: una emergencia que vio el modelo se avisa igual, y un reclamo que
+    // afinó cambia la sugerencia si todavía no se envió.
+    if (emergency) return sendClinic(c.id, reply);
+    if (updated.last?.intent !== c.last?.intent)
+      setPending((p) => (p[c.id] ? { ...p, [c.id]: reply } : p));
+  }
+
+  /** Análisis del modelo en cola. `undefined` si ya no corresponde (otro mensaje, cambio de modo); `null` si falló. */
+  async function analyze(c: Conversation): Promise<Conversation | null | undefined> {
+    const forCount = patientCount(c);
+    const stale = () => !alive.current || patientCount(find(c.id) ?? c) !== forCount;
+    setThinking((ids) => [...ids, c.id]);
+    try {
+      // En cola: si el paciente ya escribió otra vez, solo se analiza el mensaje más reciente.
+      const job = queue.current.then(() => (stale() ? null : analyzeWithModel(c.messages, locale)));
+      queue.current = job.catch(() => undefined);
+      const result = await job;
+      if (!result || !alive.current) return undefined;
+      const updated = dispatch({ type: "model", id: c.id, forCount, result }).find(
+        (x) => x.id === c.id
+      );
+      // Si el paciente escribió otra vez, responde el análisis de ese mensaje.
+      return updated && patientCount(updated) === forCount ? updated : undefined;
+    } catch (e) {
+      console.error(e);
+      return null;
+    } finally {
+      // Quita solo esta espera: puede haber otra del mismo paciente en la cola.
+      setThinking((ids) => withoutOne(ids, c.id));
     }
-    deliver(c.id, reply, immediate);
   }
 
   function deliver(id: string, reply: Outgoing, immediate: boolean) {
+    if (id === YOU) setTyping(false);
     // Una emergencia se responde de inmediato, sin cuenta regresiva.
     if (immediate) return sendClinic(id, reply);
     if (id === YOU && mode === "patient") {
@@ -379,7 +434,7 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
       outgoing &&
       current && (
         <Suggestion
-          key={`${current.id}-${current.messages.length}-${seconds}`}
+          key={`${current.id}-${current.messages.length}-${seconds}-${outgoing.text}`}
           text={outgoing.text}
           seconds={seconds}
           t={t}
@@ -395,7 +450,7 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
     <Phone
       clinic={clinic}
       messages={phone}
-      typing={typing || thinking.includes(YOU) || (mode === "both" && !!pending[YOU])}
+      typing={typing || (mode === "both" && !!pending[YOU])}
       onSend={(text) => {
         first();
         sendPatient(YOU, text);
@@ -425,23 +480,7 @@ function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
         {liveSuggestion}
       </p>
       {mode === "patient" && (
-        <div className="flex flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">
-          {phoneView}
-          <div className="flex w-full max-w-sm flex-col items-center gap-3 lg:items-start">
-            <Button
-              variant="outline"
-              onClick={() => setShowSheet((s) => !s)}
-              aria-expanded={showSheet}
-            >
-              {showSheet ? t.hideSheet : t.showSheet}
-            </Button>
-            {showSheet && you && (
-              <div className="w-full rounded-lg border border-border bg-card p-4">
-                <Sheet c={you} t={t} locale={locale} onStage={(s) => onStage(YOU, s)} />
-              </div>
-            )}
-          </div>
-        </div>
+        <PatientView phone={phoneView} you={you} t={t} onStage={(s) => onStage(YOU, s)} />
       )}
       {mode === "executive" && crmView}
       {mode === "both" && (

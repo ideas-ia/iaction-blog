@@ -11,7 +11,6 @@ test("las etiquetas en español vuelven a los identificadores internos", () => {
       sentimiento: "negativo",
       examenes: ["perfil lipídico"],
       resumen: "Reclama.",
-      respuesta: "Lo revisamos.",
     },
     "es"
   );
@@ -21,7 +20,6 @@ test("las etiquetas en español vuelven a los identificadores internos", () => {
     sentiment: "negative",
     exams: ["lipidico"],
     summary: "Reclama.",
-    reply: "Lo revisamos.",
   });
 });
 
@@ -33,7 +31,6 @@ test("y las etiquetas en inglés también", () => {
       sentiment: "neutral",
       exams: ["urinalysis", "blood glucose"],
       summary: "Wants a haircut.",
-      reply: "We can't help with that.",
     },
     "en"
   );
@@ -41,15 +38,23 @@ test("y las etiquetas en inglés también", () => {
   assert.deepEqual(r.exams, ["orina", "glicemia"]);
 });
 
-test("el prompt lleva la conversación ofuscada y prohíbe escribir montos", () => {
+test("el prompt lleva la conversación ofuscada y solo pide clasificar", () => {
   const msgs = buildPrompt(
     [{ from: "patient", text: "mi RUT es ••.•••.678-5, ¿cuánto cuesta?", at: 1 }],
     "es"
   );
   assert.equal(msgs[0].role, "system");
-  assert.match(msgs[0].content, /\{precio\}/);
-  assert.match(msgs[0].content, /recomendaciones de salud|medicamentos/);
+  assert.match(msgs[0].content, /sin montos ni datos personales/);
+  assert.doesNotMatch(msgs[0].content, /respuesta/);
   assert.match(msgs.at(-1)?.content ?? "", /••\.•••\.678-5/);
+  const withClinic = buildPrompt(
+    [
+      { from: "patient", text: "hemograma", at: 1 },
+      { from: "clinic", text: "Listo, quedaste agendado.", at: 2 },
+    ],
+    "es"
+  );
+  assert.doesNotMatch(withClinic.at(-1)?.content ?? "", /agendado/);
 });
 
 test("el esquema restringe intención y exámenes a las listas", () => {

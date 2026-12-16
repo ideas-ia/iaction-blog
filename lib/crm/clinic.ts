@@ -62,7 +62,7 @@ export const EXAMS: Record<ExamId, Exam> = {
     price: 25000,
     prep: NONE,
     synonyms: {
-      es: ["consulta", "medico general", "medicina general", "doctor"],
+      es: ["consulta", "medico", "medicina general", "doctor", "doctora"],
       en: ["doctor", "gp visit", "appointment with a doctor"],
     },
   },

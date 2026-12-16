@@ -2,7 +2,7 @@
 import { EXAM_IDS, EXAMS, type ExamId, type Slot } from "./clinic.ts";
 import { maskText, type Sensitive } from "./mask.ts";
 import { unsafeContent } from "./replies.ts";
-import { applyRules, type Guardrail, type Intent } from "./rules.ts";
+import { applyRules, type Guardrail, type Intent, type RuleResult } from "./rules.ts";
 
 export type Sentiment = "positive" | "neutral" | "negative";
 export type ModelOutput = {
@@ -11,7 +11,6 @@ export type ModelOutput = {
   sentiment: Sentiment;
   exams: ExamId[];
   summary: string;
-  reply: string;
 };
 export type Stage = "new" | "qualified" | "quoted" | "booked";
 export const STAGES: Stage[] = ["new", "qualified", "quoted", "booked"];
@@ -19,6 +18,8 @@ export type Source = "rule" | "ai";
 export type Sourced<T> = { value: T; source: Source };
 export type Refinable = "intent" | "urgency" | "sentiment" | "exams";
 export type Message = { from: "patient" | "clinic"; text: string; at: number };
+/** Lo que se entendió del último mensaje del paciente: reglas y, si ellas no entendieron, el modelo. */
+export type Heard = RuleResult & { data: boolean; cancelled: Slot | null };
 
 export type Conversation = {
   id: string;
@@ -41,6 +42,7 @@ export type Conversation = {
   booking: Slot | null;
   /** Exámenes nombrados por primera vez en el último mensaje del paciente. */
   added: ExamId[];
+  last: Heard | null;
 };
 
 export type Action =
@@ -68,7 +70,26 @@ export const newConversation = (id: string, name: string): Conversation => ({
   chosen: null,
   booking: null,
   added: [],
+  last: null,
 });
+
+/** Las reglas entendieron el último mensaje: se responde sin esperar al modelo. */
+export const understood = (h: Heard | null) =>
+  !!h &&
+  !!(
+    h.intent ||
+    h.guardrail ||
+    h.exams.length ||
+    h.removed.length ||
+    h.chosenSlot ||
+    h.faq ||
+    h.close ||
+    h.cancel ||
+    h.reschedule ||
+    h.missedTime ||
+    h.unknownExam ||
+    h.data
+  );
 
 export const patientCount = (c: Conversation) =>
   c.messages.filter((m) => m.from === "patient").length;
@@ -93,7 +114,10 @@ function onPatient(c: Conversation, text: string, now: number): Conversation {
   const contact = { ...c.contact };
   for (const s of masked.found) if (s.kind !== "number") contact[s.kind] = s;
   if (rules.name) contact.name = rules.name;
-  const exams = [...new Set([...c.exams.value, ...rules.exams])];
+  const kept = rules.only ? [] : c.exams.value.filter((id) => !rules.removed.includes(id));
+  const exams = [...new Set([...kept, ...rules.exams])];
+  const data = !!rules.name || masked.found.some((f) => f.kind !== "number");
+  const cancelled = rules.cancel ? c.booking : null;
   return qualify({
     ...c,
     messages: [...c.messages, { from: "patient", text: masked.text, at: now }],
@@ -106,8 +130,11 @@ function onPatient(c: Conversation, text: string, now: number): Conversation {
     guardrail: rules.guardrail,
     refined: [],
     chosen: rules.chosenSlot,
-    booking: rules.chosenSlot ?? c.booking,
+    booking: rules.cancel ? null : (rules.chosenSlot ?? c.booking),
     added: rules.exams.filter((id) => !c.exams.value.includes(id)),
+    last: { ...rules, data, cancelled },
+    // Anular la hora saca al paciente de "agendado" (es el único retroceso automático).
+    stage: cancelled ? "quoted" : c.stage,
   });
 }
 
@@ -151,6 +178,28 @@ function inventsExam(summary: string, exams: ExamId[]) {
   );
 }
 
+/**
+ * Qué puede cambiar el modelo. Si las reglas entendieron el mensaje, solo afina un reclamo por resultados:
+ * con "hemograma" a secas el modelo de 700M decía "reclamo" o "consejo de salud", y subía la urgencia en
+ * mensajes normales. Emergencia escala siempre. Si no entendieron nada, decide el modelo; un rechazo,
+ * solo si no había otra intención.
+ */
+function modelMay(c: Conversation, r: ModelOutput) {
+  const from = c.intent ? RANK.indexOf(c.intent.value) : -1;
+  const heard = understood(c.last);
+  const service = c.last?.intent === "results" || c.last?.intent === "complaint";
+  const refusal = r.intent === "offTopic" || r.intent === "healthAdvice";
+  const allowed = heard
+    ? c.last?.intent === "results" && r.intent === "complaint"
+    : !(refusal && c.intent);
+  const accepted =
+    r.intent === "emergency"
+      ? from < RANK.indexOf("emergency")
+      : allowed && RANK.indexOf(r.intent) > from;
+  const urgent = r.urgency === "high" && c.urgency.value !== "high" && (!heard || service);
+  return { accepted, urgent };
+}
+
 function onModel(c: Conversation, r: ModelOutput): Conversation {
   const refined: Refinable[] = [];
   const escalate = <T>(field: Refinable, current: Sourced<T> | null, value: T, up: boolean) => {
@@ -158,28 +207,20 @@ function onModel(c: Conversation, r: ModelOutput): Conversation {
     if (current) refined.push(field);
     return { value, source: "ai" as const };
   };
-  const from = c.intent ? RANK.indexOf(c.intent.value) : -1;
-  // Rechazos (fuera de alcance, consejo de salud) solo si las reglas no entendieron nada: un error del
-  // modelo no rechaza una consulta válida. Emergencia sí escala siempre.
-  const refusal = r.intent === "offTopic" || r.intent === "healthAdvice";
-  const accepted = RANK.indexOf(r.intent) > from && !(refusal && c.intent);
+  const { accepted, urgent } = modelMay(c, r);
   const next: Conversation = {
     ...c,
     intent: escalate("intent", c.intent, r.intent, accepted),
-    urgency:
-      escalate(
-        "urgency",
-        c.urgency,
-        r.urgency,
-        r.urgency === "high" && c.urgency.value !== "high"
-      ) ?? c.urgency,
+    urgency: escalate("urgency", c.urgency, r.urgency, urgent) ?? c.urgency,
     sentiment: { value: r.sentiment, source: "ai" },
     // El resumen lo ve el ejecutivo: sin montos ni consejos, y con los datos sensibles ofuscados.
+    // Con marcadores sin rellenar ({precio}) el modelo copió el formato del prompt.
     summary:
-      unsafeContent(r.summary) || inventsExam(r.summary, c.exams.value)
+      unsafeContent(r.summary) || inventsExam(r.summary, c.exams.value) || /[{}]/.test(r.summary)
         ? null
         : maskText(r.summary).text,
     guardrail: c.guardrail ?? (accepted ? GUARDRAIL_INTENTS[r.intent] : null) ?? null,
+    last: accepted && c.last ? { ...c.last, intent: r.intent } : c.last,
   };
   return qualify({ ...next, refined });
 }

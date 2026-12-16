@@ -1,5 +1,5 @@
-// Respuestas de la clínica. Los datos (precios, preparación, horarios) los pone siempre el código;
-// lo que escribe el modelo pasa por isUnsafe y, si falla, se usa la plantilla.
+// Respuestas de la clínica: siempre plantillas. El modelo de 700M inventaba exámenes, reservas y
+// promesas, y cambiaba de "tú" a "usted"; solo clasifica y arma la ficha.
 import {
   CLINIC_NAME,
   EXAMS,
@@ -11,7 +11,7 @@ import {
   slotLabel,
 } from "./clinic.ts";
 import type { Guardrail, Intent } from "./rules.ts";
-import type { Conversation, ModelOutput } from "./state.ts";
+import { type Conversation, type Heard, understood } from "./state.ts";
 
 export type ReplyContext = {
   exams: ExamId[];
@@ -50,6 +50,29 @@ const T = {
     addedAsk: (exams: string) => `Agregué ${exams}.`,
     whichExam: (list: string) => `¿Qué examen necesitas? Tenemos ${list}.`,
     askTimes: "¿Quieres que te muestre las horas disponibles?",
+    total: (amount: string) => `Total: ${amount}.`,
+    noSuchTime: "No me quedan horas a esa hora o ese día en esta demo.",
+    reschedule: "Claro.",
+    cancelled: (slot: string) => `Listo. Anulé tu hora del ${slot}. Si quieres otra, escríbeme.`,
+    noBooking: "No tienes horas agendadas en este chat. ¿Quieres agendar una?",
+    close: (slot?: string) =>
+      slot ? `Perfecto. Te esperamos el ${slot}.` : "Perfecto. Si necesitas algo más, escríbeme.",
+    data: (name: string | undefined, slot?: string) =>
+      `Gracias${name ? `, ${name}` : ""}. Dejé tus datos en la ficha${slot ? `; tu hora del ${slot} queda a tu nombre` : ""}.`,
+    onlyExams: (list: string) => `Listo, quedó solo ${list}.`,
+    removedAll: (list: string) => `Listo, saqué ${list}.`,
+    bookingNow: (slot: string, list: string) => `Tu hora del ${slot} queda para ${list}.`,
+    unknownExam: (list: string) => `Ese examen no está en este demo. Tenemos ${list}.`,
+    faq: {
+      location: "Estamos en Av. Demo 123, Santiago (dirección ficticia de esta demo).",
+      hours:
+        "Atendemos de lunes a viernes de 8:00 a 18:00; la toma de muestras es de 8:00 a 10:30.",
+      insurance:
+        "En esta demo los valores son particulares. En la versión real se informa la cobertura de Fonasa o de tu isapre.",
+      order: "Para los exámenes de laboratorio de esta demo no necesitas orden médica.",
+      resultsTime: "La mayoría de los resultados están en 1 a 2 días hábiles y llegan por correo.",
+      home: "En esta demo no hay toma de muestras a domicilio; puedes venir en los horarios disponibles.",
+    },
     results:
       "Los resultados se informan por correo apenas están listos. Dejé tu caso con prioridad para que un ejecutivo lo revise.",
     complaint:
@@ -79,6 +102,29 @@ const T = {
     addedAsk: (exams: string) => `I added ${exams}.`,
     whichExam: (list: string) => `Which test do you need? We offer ${list}.`,
     askTimes: "Would you like to see the available times?",
+    total: (amount: string) => `Total: ${amount}.`,
+    noSuchTime: "I don't have openings at that time or day in this demo.",
+    reschedule: "Sure.",
+    cancelled: (slot: string) =>
+      `Done. I cancelled your ${slot} appointment. Write me if you want another one.`,
+    noBooking: "You don't have any appointments in this chat. Would you like to book one?",
+    close: (slot?: string) =>
+      slot ? `Great. See you ${slot}.` : "Great. If you need anything else, just write.",
+    data: (name: string | undefined, slot?: string) =>
+      `Thanks${name ? `, ${name}` : ""}. I saved your details${slot ? `; your ${slot} appointment is under your name` : ""}.`,
+    onlyExams: (list: string) => `Done, now it's just ${list}.`,
+    removedAll: (list: string) => `Done, I removed ${list}.`,
+    bookingNow: (slot: string, list: string) => `Your ${slot} appointment is now for ${list}.`,
+    unknownExam: (list: string) => `That test isn't in this demo. We offer ${list}.`,
+    faq: {
+      location: "We're at 123 Demo Ave, Santiago (a made-up address for this demo).",
+      hours: "We're open Monday to Friday, 8:00 to 18:00; samples are taken from 8:00 to 10:30.",
+      insurance:
+        "Prices in this demo are private rates. The real version shows your Fonasa or isapre coverage.",
+      order: "The lab tests in this demo don't need a doctor's order.",
+      resultsTime: "Most results are ready in 1 to 2 business days and arrive by email.",
+      home: "This demo has no home sample collection; you can come at any available time.",
+    },
     results:
       "Results are sent by email as soon as they're ready. I flagged your case so a staff member reviews it.",
     complaint:
@@ -100,6 +146,13 @@ const priceList = ({ exams, locale }: ReplyContext) =>
     exams.map((id) => `${EXAMS[id].name[locale]} ${formatClp(EXAMS[id].price, locale)}`),
     locale
   );
+/** Precios y, con más de un examen, el total. */
+const prices = (ctx: ReplyContext) => {
+  const t = T[ctx.locale];
+  const sum = ctx.exams.reduce((n, id) => n + EXAMS[id].price, 0);
+  const total = ctx.exams.length > 1 ? ` ${t.total(formatClp(sum, ctx.locale))}` : "";
+  return `${t.prices(priceList(ctx))}${total}`;
+};
 const prepList = ({ exams, locale }: ReplyContext) =>
   join(
     exams.map((id) => `${EXAMS[id].name[locale]}, ${EXAMS[id].prep[locale]}`),
@@ -121,34 +174,44 @@ const examNames = (locale: Locale) =>
     locale
   );
 
+/** Exámenes agregados a lo ya cotizado: se cotiza solo lo nuevo; con hora reservada, va a esa hora. */
+function addedReply(ctx: ReplyContext): Reply | null {
+  const t = T[ctx.locale];
+  const added = { ...ctx, exams: ctx.added ?? [] };
+  if (!added.exams.length || !ctx.quotedBefore || ctx.chosenSlot) return null;
+  const quote = `${prices(added)} ${t.prep(prepList(added))}`;
+  const text = ctx.booking
+    ? `${t.addedTo(names(added), slotLabel(ctx.booking, ctx.locale))} ${quote}`
+    : `${t.addedAsk(names(added))} ${quote} ${t.askTimes}`;
+  return { text, quoted: true };
+}
+
+/** Lo que se cotiza o agenda: necesita un examen; si no hay, se pregunta cuál. */
+function saleReply(intent: "quote" | "prep" | "book", ctx: ReplyContext): Reply {
+  const t = T[ctx.locale];
+  if (!ctx.exams.length) return { text: t.whichExam(examNames(ctx.locale)), quoted: false };
+  if (intent === "prep") return { text: t.prep(prepList(ctx)), quoted: false };
+  if (intent === "book" && ctx.quotedBefore) return { text: t.slots(slotList(ctx)), quoted: false };
+  const quote = `${prices(ctx)} ${t.prep(prepList(ctx))}`;
+  // Cotizar trae los horarios; pedir un examen por primera vez, precio y preparación, y se ofrecen las horas.
+  const next = intent === "quote" ? t.slots(slotList(ctx)) : t.askTimes;
+  return { text: `${quote} ${next}`, quoted: true };
+}
+
 export function templateReply(intent: Intent | null, ctx: ReplyContext): Reply {
   const t = T[ctx.locale];
-  const say = (text: string, quoted = false) => ({ text, quoted });
+  const say = (text: string) => ({ text, quoted: false });
   if (intent === "emergency" || intent === "healthAdvice" || intent === "offTopic")
     return say(fixedReply(intent, ctx.locale));
-  // Suma exámenes a lo ya cotizado: se cotiza solo lo nuevo; con hora reservada, va a esa hora.
-  const added = { ...ctx, exams: ctx.added ?? [] };
-  if (added.exams.length && ctx.quotedBefore && !ctx.chosenSlot) {
-    const quote = `${t.prices(priceList(added))} ${t.prep(prepList(added))}`;
-    if (ctx.booking)
-      return say(`${t.addedTo(names(added), slotLabel(ctx.booking, ctx.locale))} ${quote}`, true);
-    return say(`${t.addedAsk(names(added))} ${quote} ${t.askTimes}`, true);
-  }
+  const added = addedReply(ctx);
+  if (added) return added;
   if (ctx.chosenSlot) {
     const prep = ctx.exams.length ? ` ${t.prep(prepList(ctx))}` : "";
     return say(t.booked(slotLabel(ctx.chosenSlot, ctx.locale), names(ctx)) + prep);
   }
   if (intent === "results") return say(t.results);
   if (intent === "complaint") return say(t.complaint);
-  // Sin examen no hay precio, preparación ni horario que ofrecer: se pregunta cuál, con las opciones.
-  const needsExam = intent === "quote" || intent === "prep" || intent === "book";
-  if (needsExam && !ctx.exams.length) return say(t.whichExam(examNames(ctx.locale)));
-  if (intent === "prep") return say(t.prep(prepList(ctx)));
-  const quote = `${t.prices(priceList(ctx))} ${t.prep(prepList(ctx))}`;
-  if (intent === "quote") return say(`${quote} ${t.slots(slotList(ctx))}`, true);
-  if (intent === "book" && ctx.quotedBefore) return say(t.slots(slotList(ctx)));
-  // Pide o nombra un examen por primera vez: precio y preparación, y se ofrecen las horas.
-  if (ctx.exams.length) return say(`${quote} ${t.askTimes}`, true);
+  if (intent === "quote" || intent === "prep" || intent === "book") return saleReply(intent, ctx);
   return say(t.help);
 }
 
@@ -205,23 +268,6 @@ export function unsafeContent(text: string): boolean {
   );
 }
 
-/** Además, la respuesta al paciente no lleva números: horarios, plazos y precios los pone el código. */
-export const isUnsafe = (text: string) => /\d/.test(text) || unsafeContent(text);
-
-/** Llena los marcadores de la respuesta del modelo; `null` si no es segura o falta un dato. */
-export function fillReply(modelText: string, ctx: ReplyContext): Reply | null {
-  if (isUnsafe(modelText)) return null;
-  const needsExam = /\{(precio|preparacion)\}/.test(modelText);
-  if (needsExam && !ctx.exams.length) return null;
-  const text = modelText
-    .replaceAll("{precio}", priceList(ctx))
-    .replaceAll("{preparacion}", prepList(ctx))
-    .replaceAll("{horarios}", slotList(ctx))
-    .trim();
-  if (!text || /\{[a-z]+\}/.test(text)) return null;
-  return { text, quoted: modelText.includes("{precio}") };
-}
-
 /** Contexto de respuesta de una conversación: sus exámenes, horarios libres y el horario elegido. */
 export const replyContext = (c: Conversation, now: Date, locale: Locale): ReplyContext => ({
   exams: c.exams.value,
@@ -253,7 +299,48 @@ export function greets(c: Conversation): boolean {
 const offeredIn = (text: string, ctx: ReplyContext) =>
   ctx.slots.length && text.includes(slotLabel(ctx.slots[0], ctx.locale)) ? ctx.slots : [];
 
-/** Respuesta de plantilla para el estado actual de una conversación (sin modelo). */
+/** Las reglas entendieron el último mensaje: se responde al tiro y el modelo solo completa la ficha. */
+export const rulesHeard = (c: Conversation) => !!c.guardrail || greets(c) || understood(c.last);
+
+/** "Solo el X" o "sin el X": lo que quedó, con su precio o con la hora ya reservada. */
+function examEditReply(h: Heard, ctx: ReplyContext, booking?: string): Reply {
+  const t = T[ctx.locale];
+  if (!ctx.exams.length) {
+    const gone = names({ ...ctx, exams: h.removed });
+    return { text: `${t.removedAll(gone)} ${t.whichExam(examNames(ctx.locale))}`, quoted: false };
+  }
+  const now = booking ? t.bookingNow(booking, names(ctx)) : `${prices(ctx)} ${t.askTimes}`;
+  return { text: `${t.onlyExams(names(ctx))} ${now}`, quoted: !booking };
+}
+
+/** Anular, cambiar o pedir otra hora, y despedirse. */
+function bookingReply(h: Heard, ctx: ReplyContext, booking?: string): string | null {
+  const t = T[ctx.locale];
+  if (h.cancel) return h.cancelled ? t.cancelled(slotLabel(h.cancelled, ctx.locale)) : t.noBooking;
+  if (h.reschedule) return `${t.reschedule} ${t.slots(slotList(ctx))}`;
+  if (h.missedTime) return `${t.noSuchTime} ${t.slots(slotList(ctx))}`;
+  if (h.close) return t.close(booking);
+  return null;
+}
+
+/** Respuestas a lo que pidió el último mensaje que no son una intención: anular, horas, datos… */
+function heardReply(c: Conversation, ctx: ReplyContext): Reply | null {
+  const h = c.last;
+  if (!h || ctx.chosenSlot) return null;
+  const t = T[ctx.locale];
+  const say = (text: string) => ({ text, quoted: false });
+  const booking = ctx.booking ? slotLabel(ctx.booking, ctx.locale) : undefined;
+  if (h.faq) return say(t.faq[h.faq]);
+  if (h.unknownExam && !h.exams.length) return say(t.unknownExam(examNames(ctx.locale)));
+  if (h.only || h.removed.length) return examEditReply(h, ctx, booking);
+  const text = bookingReply(h, ctx, booking);
+  if (text) return say(text);
+  if (h.data && !h.intent && !h.exams.length)
+    return say(t.data(c.contact.name?.split(" ")[0], booking));
+  return null;
+}
+
+/** Respuesta de plantilla para el estado actual de una conversación. El modelo nunca redacta. */
 export function replyFor(c: Conversation, now: Date, locale: Locale): Reply & { offered: Slot[] } {
   // El paciente saluda primero: la clínica se presenta (con el aviso de salud) una sola vez.
   if (!c.guardrail && greets(c)) {
@@ -261,27 +348,10 @@ export function replyFor(c: Conversation, now: Date, locale: Locale): Reply & { 
     return { text: first ? greeting(locale) : T[locale].help, quoted: false, offered: [] };
   }
   const ctx = replyContext(c, now, locale);
+  // La intención del último mensaje, no la de la conversación: "gracias" después de agendar no
+  // vuelve a mostrar los horarios.
   const reply = c.guardrail
     ? { text: fixedReply(c.guardrail, locale), quoted: false }
-    : templateReply(c.intent?.value ?? null, ctx);
+    : (heardReply(c, ctx) ?? templateReply(c.last?.intent ?? null, ctx));
   return { ...reply, offered: c.chosen ? [] : offeredIn(reply.text, ctx) };
-}
-
-/**
- * Respuesta a partir del modelo: su texto si no lleva datos ni hay guardrail (texto fijo). Con precios, preparación u
- * horarios (marcadores), si no es seguro o si no se aceptó su intención, la plantilla.
- */
-export function modelReply(
-  c: Conversation,
-  out: ModelOutput,
-  now: Date,
-  locale: Locale
-): Reply & { offered: Slot[] } {
-  // shortcut: el modelo de 700M redacta mal alrededor de los marcadores; con un modelo mayor, usar fillReply.
-  // Solo reclamos y resultados: al agendar o cotizar el modelo de 700M inventa exámenes y reservas.
-  const empathic = out.intent === "results" || out.intent === "complaint";
-  const usable =
-    empathic && !c.guardrail && !out.reply.includes("{") && c.intent?.value === out.intent;
-  const filled = usable && fillReply(out.reply, replyContext(c, now, locale));
-  return filled ? { ...filled, offered: [] } : replyFor(c, now, locale);
 }
