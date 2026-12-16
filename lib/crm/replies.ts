@@ -20,6 +20,9 @@ export type ReplyContext = {
   locale: Locale;
   /** Ya se le dieron precio y preparación: si pide horas, solo los horarios. */
   quotedBefore?: boolean;
+  /** Exámenes nuevos del último mensaje y la hora ya reservada, para sumar exámenes a una reserva. */
+  added?: ExamId[];
+  booking?: Slot | null;
 };
 export type Reply = { text: string; quoted: boolean };
 
@@ -41,7 +44,10 @@ const T = {
     prices: (list: string) => `Los valores son: ${list}.`,
     prep: (list: string) => `Preparación: ${list}.`,
     slots: (list: string) => `Horarios disponibles: ${list}. ¿Cuál te acomoda?`,
-    booked: (slot: string) => `Listo, quedaste agendado el ${slot}.`,
+    booked: (slot: string, exams: string) =>
+      `Listo, quedaste agendado el ${slot}${exams ? ` para ${exams}` : ""}.`,
+    addedTo: (exams: string, slot: string) => `Agregué ${exams} a tu hora del ${slot}.`,
+    addedAsk: (exams: string) => `Agregué ${exams}.`,
     whichExam: (list: string) => `¿Qué examen necesitas? Tenemos ${list}.`,
     askTimes: "¿Quieres que te muestre las horas disponibles?",
     results:
@@ -67,7 +73,10 @@ const T = {
     prices: (list: string) => `Prices: ${list}.`,
     prep: (list: string) => `Preparation: ${list}.`,
     slots: (list: string) => `Available times: ${list}. Which one works for you?`,
-    booked: (slot: string) => `Done, you're booked for ${slot}.`,
+    booked: (slot: string, exams: string) =>
+      `Done, you're booked for ${slot}${exams ? ` for ${exams}` : ""}.`,
+    addedTo: (exams: string, slot: string) => `I added ${exams} to your ${slot} appointment.`,
+    addedAsk: (exams: string) => `I added ${exams}.`,
     whichExam: (list: string) => `Which test do you need? We offer ${list}.`,
     askTimes: "Would you like to see the available times?",
     results:
@@ -101,6 +110,11 @@ const slotList = ({ slots, locale }: ReplyContext) =>
     slots.map((s) => slotLabel(s, locale)),
     locale
   );
+const names = ({ exams, locale }: ReplyContext) =>
+  join(
+    exams.map((id) => EXAMS[id].name[locale]),
+    locale
+  );
 const examNames = (locale: Locale) =>
   join(
     Object.values(EXAMS).map((e) => e.name[locale]),
@@ -112,9 +126,17 @@ export function templateReply(intent: Intent | null, ctx: ReplyContext): Reply {
   const say = (text: string, quoted = false) => ({ text, quoted });
   if (intent === "emergency" || intent === "healthAdvice" || intent === "offTopic")
     return say(fixedReply(intent, ctx.locale));
+  // Suma exámenes a lo ya cotizado: se cotiza solo lo nuevo; con hora reservada, va a esa hora.
+  const added = { ...ctx, exams: ctx.added ?? [] };
+  if (added.exams.length && ctx.quotedBefore && !ctx.chosenSlot) {
+    const quote = `${t.prices(priceList(added))} ${t.prep(prepList(added))}`;
+    if (ctx.booking)
+      return say(`${t.addedTo(names(added), slotLabel(ctx.booking, ctx.locale))} ${quote}`, true);
+    return say(`${t.addedAsk(names(added))} ${quote} ${t.askTimes}`, true);
+  }
   if (ctx.chosenSlot) {
     const prep = ctx.exams.length ? ` ${t.prep(prepList(ctx))}` : "";
-    return say(t.booked(slotLabel(ctx.chosenSlot, ctx.locale)) + prep);
+    return say(t.booked(slotLabel(ctx.chosenSlot, ctx.locale), names(ctx)) + prep);
   }
   if (intent === "results") return say(t.results);
   if (intent === "complaint") return say(t.complaint);
@@ -207,6 +229,8 @@ export const replyContext = (c: Conversation, now: Date, locale: Locale): ReplyC
   chosenSlot: c.chosen,
   locale,
   quotedBefore: c.stage === "quoted" || c.stage === "booked",
+  added: c.added,
+  booking: c.booking,
 });
 
 const GREETING =

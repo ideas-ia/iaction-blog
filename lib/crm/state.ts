@@ -37,6 +37,10 @@ export type Conversation = {
   offered: Slot[];
   /** Horario elegido en el último mensaje del paciente, para confirmar la hora. */
   chosen: Slot | null;
+  /** Hora ya reservada: los exámenes que se agreguen después van a esa misma hora. */
+  booking: Slot | null;
+  /** Exámenes nombrados por primera vez en el último mensaje del paciente. */
+  added: ExamId[];
 };
 
 export type Action =
@@ -62,6 +66,8 @@ export const newConversation = (id: string, name: string): Conversation => ({
   refined: [],
   offered: [],
   chosen: null,
+  booking: null,
+  added: [],
 });
 
 export const patientCount = (c: Conversation) =>
@@ -100,6 +106,8 @@ function onPatient(c: Conversation, text: string, now: number): Conversation {
     guardrail: rules.guardrail,
     refined: [],
     chosen: rules.chosenSlot,
+    booking: rules.chosenSlot ?? c.booking,
+    added: rules.exams.filter((id) => !c.exams.value.includes(id)),
   });
 }
 

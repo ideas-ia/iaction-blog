@@ -215,3 +215,32 @@ test("pedir un examen sin decir cuál: se pregunta cuál, aunque el modelo inven
   } satisfies ModelOutput;
   assert.deepEqual(modelReply(c, invented, now, "es"), r);
 });
+
+test("reserva con varios exámenes: se agregan antes y después de agendar", () => {
+  const now = new Date(2026, 11, 18, 20);
+  let s = run([]);
+  let at = 0;
+  const turn = (text: string) => {
+    s = run([patient(text, ++at)], s);
+    const r = replyFor(s[0], now, "es");
+    s = run([{ type: "clinic", id: "p", ...r, now: ++at }], s);
+    return r.text;
+  };
+  turn("quiero hacerme un hemograma");
+  // Agregar antes de agendar: se cotiza lo nuevo y se vuelven a ofrecer las horas.
+  const more = turn("también quiero glicemia");
+  assert.match(more, /glicemia \$4\.990/);
+  assert.doesNotMatch(more, /hemograma/);
+  assert.match(more, /horas disponibles\?$/);
+  const times = turn("sí");
+  const slot = nextSlots(now)[0];
+  const booked = turn(`a las ${times.match(/\d{1,2}:\d{2}/)?.[0]}`);
+  assert.match(booked, /para hemograma y glicemia\./);
+  // Agregar después de agendar: se suma a la misma hora, sin perder la reserva.
+  const added = turn("¿puedo agregar orina completa?");
+  assert.match(added, new RegExp(`orina completa.*${slotLabel(slot, "es")}`));
+  assert.match(added, /\$5\.990/);
+  assert.doesNotMatch(added, /Horarios disponibles/);
+  assert.deepEqual(s[0].exams.value, ["hemograma", "glicemia", "orina"]);
+  assert.equal(s[0].stage, "booked");
+});
