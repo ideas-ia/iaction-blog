@@ -140,3 +140,16 @@ test("el modelo no convierte en fuera de alcance algo que las reglas entendieron
   const [unknown] = run([patient("hola, ¿venden zapatillas?"), model({ intent: "offTopic" }, 1)]);
   assert.equal(unknown.guardrail, "offTopic");
 });
+
+test("se descarta un resumen que nombra un examen que el paciente no mencionó", () => {
+  const [c] = run([
+    patient("quiero hacerme un examen"),
+    model({ summary: "El paciente busca agendar un examen de perfil lipídico." }, 1),
+  ]);
+  assert.equal(c.summary, null);
+  const [ok] = run([
+    patient("quiero hacerme un hemograma"),
+    model({ summary: "El paciente quiere un hemograma." }, 1),
+  ]);
+  assert.equal(ok.summary, "El paciente quiere un hemograma.");
+});

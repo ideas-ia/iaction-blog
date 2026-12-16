@@ -77,3 +77,8 @@ test("pedir horas o aceptar verlas cuenta como agendar; un saludo no tiene inten
   assert.equal(applyRules("What times are available?", []).intent, "book");
   assert.equal(applyRules("hola", []).intent, null);
 });
+
+test("hacerse un examen cuenta como agendar", () => {
+  assert.equal(applyRules("quiero hacerme un examen", []).intent, "book");
+  assert.equal(applyRules("I'd like to get a test done", []).intent, "book");
+});

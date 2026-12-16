@@ -118,14 +118,14 @@ export function templateReply(intent: Intent | null, ctx: ReplyContext): Reply {
   }
   if (intent === "results") return say(t.results);
   if (intent === "complaint") return say(t.complaint);
-  const needsExam = intent === "quote" || intent === "prep";
+  // Sin examen no hay precio, preparación ni horario que ofrecer: se pregunta cuál, con las opciones.
+  const needsExam = intent === "quote" || intent === "prep" || intent === "book";
   if (needsExam && !ctx.exams.length) return say(t.whichExam(examNames(ctx.locale)));
   if (intent === "prep") return say(t.prep(prepList(ctx)));
   const quote = `${t.prices(priceList(ctx))} ${t.prep(prepList(ctx))}`;
-  if (intent === "quote" || (intent === "book" && ctx.exams.length && !ctx.quotedBefore))
-    return say(`${quote} ${t.slots(slotList(ctx))}`, true);
-  if (intent === "book") return say(t.slots(slotList(ctx)));
-  // Nombró un examen sin pedir precio ni hora: precio y preparación, y se ofrecen las horas.
+  if (intent === "quote") return say(`${quote} ${t.slots(slotList(ctx))}`, true);
+  if (intent === "book" && ctx.quotedBefore) return say(t.slots(slotList(ctx)));
+  // Pide o nombra un examen por primera vez: precio y preparación, y se ofrecen las horas.
   if (ctx.exams.length) return say(`${quote} ${t.askTimes}`, true);
   return say(t.help);
 }
@@ -254,7 +254,10 @@ export function modelReply(
   locale: Locale
 ): Reply & { offered: Slot[] } {
   // shortcut: el modelo de 700M redacta mal alrededor de los marcadores; con un modelo mayor, usar fillReply.
-  const usable = !c.guardrail && !out.reply.includes("{") && c.intent?.value === out.intent;
+  // Solo reclamos y resultados: al agendar o cotizar el modelo de 700M inventa exámenes y reservas.
+  const empathic = out.intent === "results" || out.intent === "complaint";
+  const usable =
+    empathic && !c.guardrail && !out.reply.includes("{") && c.intent?.value === out.intent;
   const filled = usable && fillReply(out.reply, replyContext(c, now, locale));
   return filled ? { ...filled, offered: [] } : replyFor(c, now, locale);
 }

@@ -1,5 +1,5 @@
 // Estado del CRM simulado. Solo guarda texto ya ofuscado: maskText corre antes que todo lo demás.
-import type { ExamId, Slot } from "./clinic.ts";
+import { EXAM_IDS, EXAMS, type ExamId, type Slot } from "./clinic.ts";
 import { maskText, type Sensitive } from "./mask.ts";
 import { unsafeContent } from "./replies.ts";
 import { applyRules, type Guardrail, type Intent } from "./rules.ts";
@@ -122,6 +122,27 @@ const RANK: Intent[] = [
   "emergency",
 ];
 
+const plain = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** El resumen nombra un examen que el paciente no mencionó: el modelo lo inventó. */
+function inventsExam(summary: string, exams: ExamId[]) {
+  const text = plain(summary);
+  return EXAM_IDS.some(
+    (id) =>
+      !exams.includes(id) &&
+      [
+        EXAMS[id].name.es,
+        EXAMS[id].name.en,
+        ...EXAMS[id].synonyms.es,
+        ...EXAMS[id].synonyms.en,
+      ].some((w) => text.includes(plain(w)))
+  );
+}
+
 function onModel(c: Conversation, r: ModelOutput): Conversation {
   const refined: Refinable[] = [];
   const escalate = <T>(field: Refinable, current: Sourced<T> | null, value: T, up: boolean) => {
@@ -146,7 +167,10 @@ function onModel(c: Conversation, r: ModelOutput): Conversation {
       ) ?? c.urgency,
     sentiment: { value: r.sentiment, source: "ai" },
     // El resumen lo ve el ejecutivo: sin montos ni consejos, y con los datos sensibles ofuscados.
-    summary: unsafeContent(r.summary) ? null : maskText(r.summary).text,
+    summary:
+      unsafeContent(r.summary) || inventsExam(r.summary, c.exams.value)
+        ? null
+        : maskText(r.summary).text,
     guardrail: c.guardrail ?? (accepted ? GUARDRAIL_INTENTS[r.intent] : null) ?? null,
   };
   return qualify({ ...next, refined });

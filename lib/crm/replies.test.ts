@@ -133,8 +133,13 @@ test("el modelo redacta solo respuestas sin datos; con datos, plantilla; con gua
     summary: "",
     reply: "",
   } satisfies ModelOutput;
-  const own = modelReply(c, { ...out, reply: "Con gusto te ayudo con eso." }, now, "es");
-  assert.deepEqual(own, { text: "Con gusto te ayudo con eso.", quoted: false, offered: [] });
+  // Solo redacta reclamos y resultados: agendar, cotizar y preparación van siempre en plantilla.
+  const late = run([patient("llevo 5 días esperando mis resultados")])[0];
+  const empathy = "Lamentamos la demora, lo revisamos de inmediato.";
+  const own = modelReply(late, { ...out, intent: "results", reply: empathy }, now, "es");
+  assert.deepEqual(own, { text: empathy, quoted: false, offered: [] });
+  const quoteText = modelReply(c, { ...out, reply: "Con gusto te ayudo con eso." }, now, "es");
+  assert.deepEqual(quoteText, replyFor(c, now, "es"));
   // Con marcadores el modelo de 700M redacta mal: los datos van en la plantilla.
   const data = modelReply(c, { ...out, reply: "Claro: {precio}. {horarios}" }, now, "es");
   assert.deepEqual(data, replyFor(c, now, "es"));
@@ -193,4 +198,20 @@ test("conversación natural: saludo, examen, horas", () => {
   // Un segundo saludo no repite la presentación.
   s = run([clinic(times, 6), patient("hola", 7)], s);
   assert.notEqual(replyFor(s[0], now, "es").text, greeting("es"));
+});
+
+test("pedir un examen sin decir cuál: se pregunta cuál, aunque el modelo invente uno", () => {
+  const now = new Date(2026, 11, 18, 20);
+  const [c] = run([patient("quiero hacerme un examen")]);
+  const r = replyFor(c, now, "es");
+  assert.match(r.text, /^¿Qué examen necesitas\? Tenemos /);
+  const invented = {
+    intent: "book",
+    urgency: "normal",
+    sentiment: "neutral",
+    exams: [],
+    summary: "",
+    reply: "Hemos agendado un examen de perfil lipídico para usted.",
+  } satisfies ModelOutput;
+  assert.deepEqual(modelReply(c, invented, now, "es"), r);
 });
