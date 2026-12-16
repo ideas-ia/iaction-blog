@@ -199,9 +199,11 @@ function modelMay(c: Conversation, r: ModelOutput) {
       ? from < RANK.indexOf("emergency")
       : allowed && RANK.indexOf(r.intent) > from;
   const urgent = r.urgency === "high" && c.urgency.value !== "high" && (!heard || service);
-  // La ficha solo escala, pero la respuesta a un mensaje que las reglas no entendieron la decide el
-  // modelo aunque baje: "¿y para mañana temprano?" después de cotizar es agendar.
-  const steers = accepted || (!heard && allowed && c.intent?.value !== "emergency");
+  // La ficha solo escala, pero la respuesta a un mensaje que las reglas no entendieron puede bajar a
+  // agendar o cotizar: "¿y para mañana temprano?" después de cotizar. Solo esas: con "llevo días con
+  // esto" el modelo de 700M dijo "preparación".
+  const sale = r.intent === "book" || r.intent === "quote";
+  const steers = accepted || (!heard && sale && c.intent?.value !== "emergency");
   return { accepted, urgent, steers };
 }
 
