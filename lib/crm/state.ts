@@ -1,0 +1,163 @@
+// Estado del CRM simulado. Solo guarda texto ya ofuscado: maskText corre antes que todo lo demás.
+import type { ExamId, Slot } from "./clinic.ts";
+import { maskText, type Sensitive } from "./mask.ts";
+import { applyRules, type Guardrail, type Intent } from "./rules.ts";
+
+export type Sentiment = "positive" | "neutral" | "negative";
+export type ModelOutput = {
+  intent: Intent;
+  urgency: "high" | "normal";
+  sentiment: Sentiment;
+  exams: ExamId[];
+  summary: string;
+  reply: string;
+};
+export type Stage = "new" | "qualified" | "quoted" | "booked";
+export const STAGES: Stage[] = ["new", "qualified", "quoted", "booked"];
+export type Source = "rule" | "ai";
+export type Sourced<T> = { value: T; source: Source };
+export type Refinable = "intent" | "urgency" | "sentiment" | "exams";
+export type Message = { from: "patient" | "clinic"; text: string; at: number };
+
+export type Conversation = {
+  id: string;
+  name: string;
+  messages: Message[];
+  unread: boolean;
+  stage: Stage;
+  contact: { name?: string; rut?: Sensitive; phone?: Sensitive; email?: Sensitive };
+  intent: Sourced<Intent> | null;
+  urgency: Sourced<"high" | "normal">;
+  sentiment: Sourced<Sentiment> | null;
+  exams: Sourced<ExamId[]>;
+  summary: string | null;
+  guardrail: Guardrail | null;
+  refined: Refinable[];
+  offered: Slot[];
+  /** Horario elegido en el último mensaje del paciente, para confirmar la hora. */
+  chosen: Slot | null;
+};
+
+export type Action =
+  | { type: "patient"; id: string; text: string; now: number }
+  | { type: "clinic"; id: string; text: string; quoted: boolean; offered: Slot[]; now: number }
+  | { type: "model"; id: string; forCount: number; result: ModelOutput }
+  | { type: "stage"; id: string; stage: Stage }
+  | { type: "read"; id: string };
+
+export const newConversation = (id: string, name: string): Conversation => ({
+  id,
+  name,
+  messages: [],
+  unread: false,
+  stage: "new",
+  contact: {},
+  intent: null,
+  urgency: { value: "normal", source: "rule" },
+  sentiment: null,
+  exams: { value: [], source: "rule" },
+  summary: null,
+  guardrail: null,
+  refined: [],
+  offered: [],
+  chosen: null,
+});
+
+export const patientCount = (c: Conversation) =>
+  c.messages.filter((m) => m.from === "patient").length;
+
+// Lo automático solo avanza; el cambio manual ("stage") puede mover a cualquier etapa.
+const advance = (c: Conversation, to: Stage): Stage =>
+  STAGES.indexOf(to) > STAGES.indexOf(c.stage) ? to : c.stage;
+
+// Reclamos, resultados, preparación y guardrails no son ventas: no mueven el embudo.
+const isSale = (c: Conversation) =>
+  !c.guardrail && (!c.intent || c.intent.value === "book" || c.intent.value === "quote");
+
+function qualify(c: Conversation): Conversation {
+  if (c.chosen) return { ...c, stage: advance(c, "booked") };
+  const hasData = c.exams.value.length > 0 || Object.keys(c.contact).length > 0;
+  return isSale(c) && hasData ? { ...c, stage: advance(c, "qualified") } : c;
+}
+
+function onPatient(c: Conversation, text: string, now: number): Conversation {
+  const masked = maskText(text.trim());
+  const rules = applyRules(masked.text, c.offered);
+  const contact = { ...c.contact };
+  for (const s of masked.found) if (s.kind !== "number") contact[s.kind] = s;
+  if (rules.name) contact.name = rules.name;
+  const exams = [...new Set([...c.exams.value, ...rules.exams])];
+  return qualify({
+    ...c,
+    messages: [...c.messages, { from: "patient", text: masked.text, at: now }],
+    unread: true,
+    contact,
+    intent: rules.intent ? { value: rules.intent, source: "rule" } : c.intent,
+    // Un caso urgente sigue urgente aunque el paciente después escriba "gracias".
+    urgency: rules.urgency === "high" ? { value: "high", source: "rule" } : c.urgency,
+    exams: { value: exams, source: "rule" },
+    guardrail: rules.guardrail,
+    refined: [],
+    chosen: rules.chosenSlot,
+  });
+}
+
+const GUARDRAIL_INTENTS: Partial<Record<Intent, Guardrail>> = {
+  emergency: "emergency",
+  healthAdvice: "healthAdvice",
+  offTopic: "offTopic",
+};
+
+function onModel(c: Conversation, r: ModelOutput): Conversation {
+  const refined: Refinable[] = [];
+  const pick = <T>(field: Refinable, current: Sourced<T> | null, value: T, same: boolean) => {
+    if (same && current) return current;
+    if (current) refined.push(field);
+    return { value, source: "ai" as const };
+  };
+  const exams = [...r.exams].sort();
+  const sameExams = exams.join() === [...c.exams.value].sort().join();
+  const next: Conversation = {
+    ...c,
+    intent: pick("intent", c.intent, r.intent, c.intent?.value === r.intent),
+    urgency: pick("urgency", c.urgency, r.urgency, c.urgency.value === r.urgency),
+    sentiment: { value: r.sentiment, source: "ai" },
+    exams: pick("exams", c.exams, r.exams, sameExams),
+    summary: r.summary,
+    guardrail: c.guardrail ?? GUARDRAIL_INTENTS[r.intent] ?? null,
+  };
+  return qualify({ ...next, refined });
+}
+
+export function crmReducer(state: Conversation[], action: Action): Conversation[] {
+  const update = (fn: (c: Conversation) => Conversation) => {
+    let changed = false;
+    const next = state.map((c) => {
+      if (c.id !== action.id) return c;
+      const n = fn(c);
+      changed ||= n !== c;
+      return n;
+    });
+    return changed ? next : state;
+  };
+  switch (action.type) {
+    case "patient":
+      return action.text.trim() ? update((c) => onPatient(c, action.text, action.now)) : state;
+    case "clinic":
+      return update((c) => ({
+        ...c,
+        messages: [
+          ...c.messages,
+          { from: "clinic", text: maskText(action.text).text, at: action.now },
+        ],
+        offered: action.offered.length ? action.offered : c.offered,
+        stage: action.quoted ? advance(c, "quoted") : c.stage,
+      }));
+    case "model":
+      return update((c) => (patientCount(c) === action.forCount ? onModel(c, action.result) : c));
+    case "stage":
+      return update((c) => ({ ...c, stage: action.stage }));
+    case "read":
+      return update((c) => (c.unread ? { ...c, unread: false } : c));
+  }
+}
