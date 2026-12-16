@@ -118,6 +118,31 @@ agregar la ruta al script `test` de `package.json`). Se ejecuta sobre cada mensa
   catálogo (lo sabe el código, no se lee del texto) → Cotizado; horario elegido → Agendado.
 - Entre regla e IA gana el dato más reciente: un mensaje nuevo vuelve a aplicar reglas y luego el modelo.
 
+### Datos sensibles ofuscados (pedido del usuario)
+
+El CRM **nunca guarda ni muestra completos** el RUT, el teléfono, el correo ni otros números sensibles:
+las reglas los detectan en el mensaje recién enviado y en el estado del CRM queda solo la versión
+ofuscada (más un indicador de validez cuando aplica). Así no hay forma de "revelarlos" por error.
+
+| Dato                                         | Se muestra              | Nota                                                     |
+| -------------------------------------------- | ----------------------- | -------------------------------------------------------- |
+| RUT                                          | `••.•••.678-5 ✓ válido` | últimos 3 dígitos y DV; el DV se valida antes de ofuscar |
+| Teléfono                                     | `+56 9 •••• 5678`       | últimos 4                                                |
+| Correo                                       | `j•••@gmail.com`        | primera letra y dominio                                  |
+| Tarjeta u otra secuencia larga (≥ 8 dígitos) | `•••• 4321`             | últimos 4                                                |
+
+- Aplica en la ficha, en la vista previa de la lista de chats y en los mensajes del paciente **dentro del
+  CRM** (el dato ofuscado se resalta). En el celular el paciente ve su propio mensaje tal como lo escribió,
+  igual que en un teléfono real.
+- **El modelo recibe el texto ya ofuscado:** no necesita el dato para clasificar ni responder, y así
+  tampoco puede repetirlo. La validación de salida rechaza además cualquier secuencia que parezca RUT,
+  teléfono o correo completo.
+- Precios y horarios del catálogo no se ofuscan (los pone el código).
+- Un texto corto junto a la ficha explica por qué: "Datos sensibles ofuscados; en la versión real solo los
+  ve completos quien tenga permiso".
+- Las funciones de ofuscación son puras y van con tests (RUT con y sin puntos, con K, teléfono con y sin
+  +56, correos, secuencias largas, y que no toquen precios ni horas).
+
 ### Guardrails (pedido del usuario)
 
 En capas, para que funcionen aunque el modelo no haya cargado o se equivoque. **Cada vez que uno se
@@ -198,7 +223,7 @@ Modo: [Soy el paciente] [Soy el ejecutivo] [Ver ambos lados]        IA local: re
 ⚠ Esta IA no entrega recomendaciones de salud: confírmalo con un médico. Es solo una demo comercial. No escribas datos reales.
 ╭──────────────╮  ┌─ CRM · Clínica Demo ─────────────────────────────────────────────────┐
 │    ▬▬▬▬      │  │ Chats            │ Conversación                 │ Ficha               │
-│ Clínica Demo │  │ ▸ Tú (paciente)  │ (paciente) ¿cuánto cuesta…?  │ RUT 12.345.678-5    │
+│ Clínica Demo │  │ ▸ Tú (paciente)  │ (paciente) ¿cuánto cuesta…?  │ RUT ••.•••.678-5 ✓  │
 │ en línea     │  │   [agendar]      │ (clínica) Perfil $12.990…    │   [regla]           │
 │ (clínica) …  │  │ Marta R.         │ (paciente) 8:30 porfa…       │ Intención: agendar  │
 │ (paciente) … │  │   [reclamo·urg.] │ ┌ Respuesta sugerida · 7 s ┐ │ Exámenes: …         │
@@ -221,7 +246,8 @@ Modo: [Soy el paciente] [Soy el ejecutivo] [Ver ambos lados]        IA local: re
 - Lista de chats: nombre, último mensaje y etiqueta de intención (reclamo urgente en rojo, guardrail en
   amarillo, el resto neutro). En pantalla partida el chat del visitante ("Tú (paciente)") va primero; los
   pacientes guionados quedan visibles como contexto.
-- Ficha: cada dato con su origen (`regla` o `IA afinó`); etapa con menú accesible.
+- Ficha: cada dato con su origen (`regla` o `IA afinó`); RUT, teléfono y correo ofuscados (ver «Datos
+  sensibles ofuscados»); etapa con menú accesible.
 - Barra superior: elección de modo, estado de la IA local y botón para activarla; debajo, el aviso de
   salud fijo.
 - **Modo paciente:** solo el celular, centrado, con un botón "Ver lo que vio la clínica" que muestra la
