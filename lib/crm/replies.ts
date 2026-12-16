@@ -18,6 +18,8 @@ export type ReplyContext = {
   slots: Slot[];
   chosenSlot: Slot | null;
   locale: Locale;
+  /** Ya se le dieron precio y preparación: si pide horas, solo los horarios. */
+  quotedBefore?: boolean;
 };
 export type Reply = { text: string; quoted: boolean };
 
@@ -41,6 +43,7 @@ const T = {
     slots: (list: string) => `Horarios disponibles: ${list}. ¿Cuál te acomoda?`,
     booked: (slot: string) => `Listo, quedaste agendado el ${slot}.`,
     whichExam: (list: string) => `¿Qué examen necesitas? Tenemos ${list}.`,
+    askTimes: "¿Quieres que te muestre las horas disponibles?",
     results:
       "Los resultados se informan por correo apenas están listos. Dejé tu caso con prioridad para que un ejecutivo lo revise.",
     complaint:
@@ -66,6 +69,7 @@ const T = {
     slots: (list: string) => `Available times: ${list}. Which one works for you?`,
     booked: (slot: string) => `Done, you're booked for ${slot}.`,
     whichExam: (list: string) => `Which test do you need? We offer ${list}.`,
+    askTimes: "Would you like to see the available times?",
     results:
       "Results are sent by email as soon as they're ready. I flagged your case so a staff member reviews it.",
     complaint:
@@ -117,12 +121,12 @@ export function templateReply(intent: Intent | null, ctx: ReplyContext): Reply {
   const needsExam = intent === "quote" || intent === "prep";
   if (needsExam && !ctx.exams.length) return say(t.whichExam(examNames(ctx.locale)));
   if (intent === "prep") return say(t.prep(prepList(ctx)));
-  if (intent === "quote" || (intent === "book" && ctx.exams.length))
-    return say(
-      `${t.prices(priceList(ctx))} ${t.prep(prepList(ctx))} ${t.slots(slotList(ctx))}`,
-      true
-    );
+  const quote = `${t.prices(priceList(ctx))} ${t.prep(prepList(ctx))}`;
+  if (intent === "quote" || (intent === "book" && ctx.exams.length && !ctx.quotedBefore))
+    return say(`${quote} ${t.slots(slotList(ctx))}`, true);
   if (intent === "book") return say(t.slots(slotList(ctx)));
+  // Nombró un examen sin pedir precio ni hora: precio y preparación, y se ofrecen las horas.
+  if (ctx.exams.length) return say(`${quote} ${t.askTimes}`, true);
   return say(t.help);
 }
 
@@ -202,7 +206,24 @@ export const replyContext = (c: Conversation, now: Date, locale: Locale): ReplyC
   slots: nextSlots(now),
   chosenSlot: c.chosen,
   locale,
+  quotedBefore: c.stage === "quoted" || c.stage === "booked",
 });
+
+const GREETING =
+  /^(hola+|holi|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hi|hello|hey|good (morning|afternoon|evening))$/;
+
+/** El último mensaje del paciente es solo un saludo: se responde sin modelo. */
+export function greets(c: Conversation): boolean {
+  const last = c.messages.filter((m) => m.from === "patient").at(-1)?.text ?? "";
+  const t = last
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z ]/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+  return GREETING.test(t);
+}
 
 /** Lo que ofrece una respuesta: los horarios, si los nombra, para reconocer cuál elige el paciente. */
 const offeredIn = (text: string, ctx: ReplyContext) =>
@@ -210,6 +231,11 @@ const offeredIn = (text: string, ctx: ReplyContext) =>
 
 /** Respuesta de plantilla para el estado actual de una conversación (sin modelo). */
 export function replyFor(c: Conversation, now: Date, locale: Locale): Reply & { offered: Slot[] } {
+  // El paciente saluda primero: la clínica se presenta (con el aviso de salud) una sola vez.
+  if (!c.guardrail && greets(c)) {
+    const first = !c.messages.some((m) => m.from === "clinic");
+    return { text: first ? greeting(locale) : T[locale].help, quoted: false, offered: [] };
+  }
   const ctx = replyContext(c, now, locale);
   const reply = c.guardrail
     ? { text: fixedReply(c.guardrail, locale), quoted: false }

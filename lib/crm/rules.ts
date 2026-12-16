@@ -132,9 +132,21 @@ const INTENTS: [Intent, string[]][] = [
       "pedir hora",
       "reservar",
       "quiero ir",
+      "horas",
+      "horario",
+      "horarios",
+      "hay hora",
+      "que hora",
+      "disponible",
+      "disponibles",
+      "disponibilidad",
       "book",
       "appointment",
       "schedule",
+      "available",
+      "availability",
+      "what times",
+      "openings",
     ],
   ],
   [
@@ -151,6 +163,9 @@ const INTENTS: [Intent, string[]][] = [
     ],
   ],
 ];
+
+// Un "sí" a "¿quieres ver las horas?": cuenta como agendar solo si el mensaje no pide otra cosa.
+const AFFIRM = ["si", "dale", "ok", "okay", "claro", "por favor", "yes", "sure", "please"];
 
 const URGENT = ["urgente", "llevo", "dias esperando", "urgent", "asap", "waiting for days"];
 
@@ -175,7 +190,8 @@ export function applyRules(text: string, offered: Slot[]): RuleResult {
   const exams = EXAM_IDS.filter((id) =>
     has(t, [...EXAMS[id].synonyms.es, ...EXAMS[id].synonyms.en])
   );
-  const ruleIntent = INTENTS.find(([, words]) => has(t, words))?.[0] ?? null;
+  const ruleIntent =
+    INTENTS.find(([, words]) => has(t, words))?.[0] ?? (has(t, AFFIRM) ? "book" : null);
   const intent: Intent | null =
     guardrail === "injection" ? "offTopic" : (guardrail ?? (chosenSlot ? "book" : ruleIntent));
   const urgency = guardrail === "emergency" || has(t, URGENT) ? "high" : "normal";

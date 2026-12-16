@@ -11,7 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { CLINIC_NAME, type Locale, nextSlots, slotTime } from "@/lib/crm/clinic";
 import { analyzeWithModel } from "@/lib/crm/model";
-import { greeting, modelReply, type Reply, replyFor } from "@/lib/crm/replies";
+import { greets, modelReply, type Reply, replyFor } from "@/lib/crm/replies";
 import { SCRIPTS } from "@/lib/crm/scripts";
 import {
   type Action,
@@ -190,7 +190,7 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
     initialConversations(mode, t.you, locale)
   );
   const state = useRef(conversations);
-  const [phone, setPhone] = useState<PhoneMessage[]>([{ from: "clinic", text: greeting(locale) }]);
+  const [phone, setPhone] = useState<PhoneMessage[]>([]);
   const [typing, setTyping] = useState(false);
   const [selected, setSelected] = useState(mode === "executive" ? SCRIPTS[0].id : YOU);
   const [pending, setPending] = useState<Record<string, Outgoing>>({});
@@ -273,7 +273,7 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
   async function respond(c: Conversation) {
     let reply = replyFor(c, new Date(), locale);
     let immediate = c.guardrail === "emergency";
-    if (!c.guardrail && isLocalLlmReady()) {
+    if (!c.guardrail && !greets(c) && isLocalLlmReady()) {
       const forCount = patientCount(c);
       const stale = () => !alive.current || patientCount(find(c.id) ?? c) !== forCount;
       setThinking((ids) => [...ids, c.id]);
@@ -412,20 +412,22 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
         {liveSuggestion}
       </p>
       {mode === "patient" && (
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center lg:gap-8">
           {phoneView}
-          <Button
-            variant="outline"
-            onClick={() => setShowSheet((s) => !s)}
-            aria-expanded={showSheet}
-          >
-            {showSheet ? t.hideSheet : t.showSheet}
-          </Button>
-          {showSheet && you && (
-            <div className="w-full max-w-sm rounded-lg border border-border bg-card p-4">
-              <Sheet c={you} t={t} locale={locale} onStage={(s) => onStage(YOU, s)} />
-            </div>
-          )}
+          <div className="flex w-full max-w-sm flex-col items-center gap-3 lg:items-start">
+            <Button
+              variant="outline"
+              onClick={() => setShowSheet((s) => !s)}
+              aria-expanded={showSheet}
+            >
+              {showSheet ? t.hideSheet : t.showSheet}
+            </Button>
+            {showSheet && you && (
+              <div className="w-full rounded-lg border border-border bg-card p-4">
+                <Sheet c={you} t={t} locale={locale} onStage={(s) => onStage(YOU, s)} />
+              </div>
+            )}
+          </div>
         </div>
       )}
       {mode === "executive" && crmView}

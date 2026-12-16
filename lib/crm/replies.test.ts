@@ -1,11 +1,13 @@
 // Ejecutar: node --test lib/crm/replies.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Slot } from "./clinic.ts";
 import { formatClp, nextSlots, slotLabel } from "./clinic.ts";
 import {
   fillReply,
   fixedReply,
   greeting,
+  greets,
   isUnsafe,
   modelReply,
   type ReplyContext,
@@ -20,8 +22,8 @@ import {
   newConversation,
 } from "./state.ts";
 
-const run = (actions: Action[]): Conversation[] =>
-  actions.reduce(crmReducer, [newConversation("p", "Tú")]);
+const run = (actions: Action[], start = [newConversation("p", "Tú")]): Conversation[] =>
+  actions.reduce(crmReducer, start);
 const patient = (text: string, now = 1): Action => ({ type: "patient", id: "p", text, now });
 
 const slots = nextSlots(new Date(2026, 11, 18, 20));
@@ -164,4 +166,31 @@ test("el texto del modelo no puede traer números ni sugerir remedios", () => {
   assert.equal(isUnsafe("Estarán listos en 48 horas"), true);
   assert.equal(isUnsafe("Tome un antiinflamatorio"), true);
   assert.equal(isUnsafe("Lamentamos la demora, un ejecutivo te contactará."), false);
+});
+
+test("conversación natural: saludo, examen, horas", () => {
+  const now = new Date(2026, 11, 18, 20);
+  const clinic = (r: { text: string; quoted: boolean; offered: Slot[] }, at: number): Action => ({
+    type: "clinic",
+    id: "p",
+    ...r,
+    now: at,
+  });
+  let s = run([patient("hola")]);
+  const hello = replyFor(s[0], now, "es");
+  assert.equal(hello.text, greeting("es"));
+  assert.equal(greets(s[0]), true);
+  s = run([clinic(hello, 2), patient("quiero hacerme un hemograma", 3)], s);
+  const exam = replyFor(s[0], now, "es");
+  assert.match(exam.text, /\$8\.990/);
+  assert.match(exam.text, /horas disponibles\?$/);
+  assert.deepEqual(exam.offered, []);
+  s = run([clinic(exam, 4), patient("sí", 5)], s);
+  const times = replyFor(s[0], now, "es");
+  assert.match(times.text, /^Horarios disponibles: /);
+  assert.doesNotMatch(times.text, /\$/);
+  assert.equal(times.offered.length, 3);
+  // Un segundo saludo no repite la presentación.
+  s = run([clinic(times, 6), patient("hola", 7)], s);
+  assert.notEqual(replyFor(s[0], now, "es").text, greeting("es"));
 });

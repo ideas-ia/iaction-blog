@@ -36,7 +36,7 @@ export function Phone({ clinic, messages, typing, onSend, t }: Props) {
   return (
     <section
       aria-label={t.phone.label}
-      className="mx-auto flex w-full max-w-xs flex-col rounded-[2.5rem] border-2 border-foreground/30 bg-card p-3"
+      className="mx-auto flex h-[min(42rem,calc(100svh-6rem))] w-full max-w-xs shrink-0 flex-col rounded-[2.5rem] border-2 border-foreground/30 bg-card p-3"
     >
       <span aria-hidden className="mx-auto mb-3 h-5 w-20 rounded-full bg-foreground/80" />
       <header className="flex items-center gap-2 border-b border-border px-1 pb-2">
@@ -48,7 +48,7 @@ export function Phone({ clinic, messages, typing, onSend, t }: Props) {
           <span className="text-xs text-muted-foreground">{t.phone.online}</span>
         </span>
       </header>
-      <div className="flex h-96 flex-col gap-2 overflow-y-auto px-1 py-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 py-3">
         {messages.map((m, i) => (
           <p
             // biome-ignore lint/suspicious/noArrayIndexKey: los mensajes solo se agregan al final.

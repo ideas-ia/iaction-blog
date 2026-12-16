@@ -70,3 +70,10 @@ test("reconoce el nombre aunque la frase empiece con mayúscula", () => {
   assert.equal(applyRules("Me llamo Ana Pérez", []).name, "Ana Pérez");
   assert.equal(applyRules("My name is Ana Perez", []).name, "Ana Perez");
 });
+
+test("pedir horas o aceptar verlas cuenta como agendar; un saludo no tiene intención", () => {
+  assert.equal(applyRules("¿qué horas tienen disponibles?", []).intent, "book");
+  assert.equal(applyRules("sí, por favor", []).intent, "book");
+  assert.equal(applyRules("What times are available?", []).intent, "book");
+  assert.equal(applyRules("hola", []).intent, null);
+});
