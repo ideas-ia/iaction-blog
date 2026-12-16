@@ -7,8 +7,10 @@ import {
   Frown,
   Hash,
   Meh,
+  MessageSquare,
   Smile,
   SquareCheck,
+  Tag,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DemoSlug } from "@/app/[lang]/demos/demos";
@@ -117,6 +119,45 @@ const previews = (sample: (typeof SAMPLES)[Locale]): Record<DemoSlug, ReactNode>
             <span className="text-muted-foreground">0:42</span>
           </span>
         </div>
+      </div>
+    </div>
+  ),
+  // Chat de paciente → ficha con intención, RUT oculto y etapa del embudo.
+  crm: (
+    <div className="grid h-full grid-cols-[2fr_auto_3fr] items-center gap-3">
+      <div className="flex h-full flex-col justify-center gap-1.5 rounded-lg border border-border bg-card p-2">
+        <span className="w-3/4 rounded-md rounded-bl-none bg-muted p-1.5">
+          <Bar />
+        </span>
+        <span className="w-2/3 self-end rounded-md rounded-br-none bg-primary/15 p-1.5">
+          <Bar className="bg-primary/60" />
+        </span>
+        <span className="w-1/2 rounded-md rounded-bl-none bg-muted p-1.5">
+          <Bar />
+        </span>
+      </div>
+      <ArrowRight className="size-4 text-primary" />
+      <div className="flex flex-col gap-1.5">
+        <span className={chip}>
+          <Tag className="size-3 text-primary" />
+          <Bar className="w-10" />
+        </span>
+        <span className={chip}>
+          <Hash className="size-3 text-primary" />
+          ••.•••.678-5
+        </span>
+        <span className={chip}>
+          <MessageSquare className="size-3 text-primary" />
+          {[0, 1, 2, 3].map((step) => (
+            <span
+              key={step}
+              className={cn(
+                "h-1.5 flex-1 rounded-full",
+                step < 3 ? "bg-primary/70" : "bg-muted-foreground/25"
+              )}
+            />
+          ))}
+        </span>
       </div>
     </div>
   ),

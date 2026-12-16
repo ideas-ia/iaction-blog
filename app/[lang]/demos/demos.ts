@@ -65,6 +65,27 @@ export const demos = {
         "Hi, I tried the Private document assistant and I'd like a consultation to apply it in my company. We want to query [type of documents or recordings] and that information [can / cannot] leave the company.",
     },
   },
+  crm: {
+    live: true,
+    es: {
+      title: "CRM de clínica con IA privada",
+      preview:
+        "Un chat de paciente se convierte en una ficha: etiqueta de intención, RUT oculto y etapa del embudo.",
+      description:
+        "Atiende por chat a los pacientes de una clínica y laboratorio ficticio: la IA clasifica cada conversación, oculta los datos sensibles, mueve el embudo y propone respuestas con guardrails, todo en tu navegador. No entrega recomendaciones de salud: es solo una demo comercial.",
+      message:
+        "Hola, probé el CRM de clínica con IA privada y me interesa una asesoría. Atendemos unas [cantidad] conversaciones de WhatsApp al mes y hoy usamos [CRM, planilla u otro sistema].",
+    },
+    en: {
+      title: "Clinic CRM with private AI",
+      preview:
+        "A patient chat turns into a record: an intent tag, a hidden tax ID and a pipeline stage.",
+      description:
+        "Chat with the patients of a fictional clinic and testing lab: the AI classifies each conversation, hides sensitive data, moves the pipeline and suggests replies with guardrails, all in your browser. It gives no health advice: this is only a commercial demo.",
+      message:
+        "Hi, I tried the Clinic CRM with private AI and I'd like a consultation. We handle about [number] WhatsApp conversations a month and today we use [CRM, spreadsheet or other system].",
+    },
+  },
   reuniones: {
     es: {
       title: "Resumidor de reuniones",
