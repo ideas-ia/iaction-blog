@@ -509,6 +509,7 @@ export const translations = {
       chooseMode: "¿Cómo quieres probarlo?",
       modeLabel: "Modo",
       changeMode: "Cambiar de modo",
+      sound: "Sonido de notificaciones",
       modes: {
         patient: {
           title: "Soy el paciente",
@@ -1200,6 +1201,7 @@ export const translations = {
       chooseMode: "How do you want to try it?",
       modeLabel: "Mode",
       changeMode: "Change mode",
+      sound: "Notification sounds",
       modes: {
         patient: {
           title: "I'm the patient",

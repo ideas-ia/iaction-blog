@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CrmPanel, Sheet } from "@/components/crm/crm-panel";
 import { Phone, type PhoneMessage } from "@/components/crm/phone";
 import { Suggestion } from "@/components/crm/suggestion";
+import { playTone } from "@/components/crm/tones";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -43,6 +44,7 @@ const DEMO = { demo: "crm" };
 export function CrmDemo() {
   const t = useI18n().t.crm;
   const [mode, setMode] = useState<Mode | null>(null);
+  const [sound, setSound] = useState(true);
   const pick = (m: Mode) => {
     track("demo_mode", { ...DEMO, mode: m });
     setMode(m);
@@ -68,9 +70,13 @@ export function CrmDemo() {
             <Button variant="ghost" size="sm" onClick={() => setMode(null)}>
               {t.changeMode}
             </Button>
+            <span className="ml-auto flex items-center gap-2">
+              <Switch id="crm-sound" checked={sound} onCheckedChange={setSound} />
+              <Label htmlFor="crm-sound">{t.sound}</Label>
+            </span>
           </div>
           {/* La clave reinicia todo (estado y temporizadores) al cambiar de modo. */}
-          <Session key={mode} mode={mode} t={t} />
+          <Session key={mode} mode={mode} sound={sound} t={t} />
         </>
       )}
       <p className="text-center text-sm text-muted-foreground">{t.realVersion}</p>
@@ -183,7 +189,7 @@ function sheetChanges(prev: Conversation | undefined, next: Conversation, t: T) 
   return changes.join(", ");
 }
 
-function Session({ mode, t }: { mode: Mode; t: T }) {
+function Session({ mode, sound, t }: { mode: Mode; sound: boolean; t: T }) {
   const { locale } = useI18n();
   const clinic = CLINIC_NAME[locale];
   const [conversations, setConversations] = useState(() =>
@@ -205,6 +211,10 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
   const [news, setNews] = useState(false);
   const [thinking, setThinking] = useState<string[]>([]);
   const alive = useRef(true);
+  // En ref: los temporizadores ya programados respetan si el visitante silenció después.
+  const soundOn = useRef(sound);
+  soundOn.current = sound;
+  const ding = (kind: "phone" | "crm") => soundOn.current && playTone(kind);
   const firstSent = useRef(false);
   const steps = useRef<Record<string, number>>({});
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -260,6 +270,7 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
     if (id === YOU) {
       setPhone((p) => [...p, { from: "clinic", text: reply.text }]);
       setLive(`${clinic}: ${reply.text}`);
+      ding("phone");
     }
     const next = (steps.current[id] ?? 0) + 1;
     const text = id !== YOU && scriptText(id, next);
@@ -338,6 +349,8 @@ function Session({ mode, t }: { mode: Mode; t: T }) {
       `${t.announce.message.replace("{name}", c.contact.name ?? c.name).replace("{text}", c.messages.at(-1)?.text ?? "")}${changes ? `. ${t.announce.sheet.replace("{changes}", changes)}` : ""}`
     );
     if (tab === "patient") setNews(true);
+    // En el modo paciente el CRM no está a la vista: solo suena el celular.
+    if (mode !== "patient") ding("crm");
     respond(c);
   }
 
