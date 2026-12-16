@@ -191,21 +191,42 @@ que contradice el catálogo o inventa horarios frente al paciente es un fracaso 
      clínica (p. ej. una hora de peluquería o una mesa para cenar) y, ante la negativa, insiste o intenta
      convencer a la IA; el guardrail se activa y se ve en el CRM.
 
-### Pantallas
+### Pantallas (wireframe aprobado por el usuario el 2026-12-16)
 
 ```
-Elección de modo          Pantalla partida (escritorio)
-┌──────────────────┐      ┌──────────────┬─────────────────────────────────────┐
-│ ¿Cómo quieres     │      │ Chat cliente │ Bandeja │ Conversación │ Ficha CRM  │
-│ probarlo?         │      │ ┌──────────┐ │ • Juan  │ ...mensajes  │ RUT ✓ regla│
-│ [Soy el cliente]  │      │ │ burbujas │ │   urgente│              │ Intención  │
-│ [Soy el ejecutivo]│      │ └──────────┘ │ • Ana   │ Sugerencia 7s│  IA afinó  │
-│ [Ver ambos lados] │      │ [escribir…]  │         │[↗][✎][⏸]     │ Etapa [▾]  │
-└──────────────────┘      └──────────────┴─────────────────────────────────────┘
-                           Embudo: Nuevo(1) · Calificado(1) · Cotizado(0) · Cerrado(0)
+Modo: [Soy el paciente] [Soy el ejecutivo] [Ver ambos lados]        IA local: reglas activas · [Activar IA (470 MB)]
+⚠ Esta IA no entrega recomendaciones de salud: confírmalo con un médico. Es solo una demo comercial. No escribas datos reales.
+╭──────────────╮  ┌─ CRM · Clínica Demo ─────────────────────────────────────────────────┐
+│    ▬▬▬▬      │  │ Chats            │ Conversación                 │ Ficha               │
+│ Clínica Demo │  │ ▸ Tú (paciente)  │ (paciente) ¿cuánto cuesta…?  │ RUT 12.345.678-5    │
+│ en línea     │  │   [agendar]      │ (clínica) Perfil $12.990…    │   [regla]           │
+│ (clínica) …  │  │ Marta R.         │ (paciente) 8:30 porfa…       │ Intención: agendar  │
+│ (paciente) … │  │   [reclamo·urg.] │ ┌ Respuesta sugerida · 7 s ┐ │ Exámenes: …         │
+│ escribiendo… │  │ Pedro S.         │ │ ▓▓▓▓▓▓▓░░░               │ │ Sentimiento [IA     │
+│ [Escribe…][➤]│  │   [preparación]  │ │ Listo, quedaste agendado…│ │   afinó]            │
+╰──────────────╯  │ Luis M.          │ │ [Enviar ahora][Editar]   │ │ Resumen: …          │
+                  │   [guardrail]    │ │ [Pausar]                 │ │ Etapa [Agendado ▾]  │
+                  │                  │ └──────────────────────────┘ │                     │
+                  ├──────────────────┴──────────────────────────────┴─────────────────────┤
+                  │ Embudo: Nuevo 1 · Calificado 0 · Cotizado 0 · Agendado 1               │
+                  └────────────────────────────────────────────────────────────────────────┘
 ```
 
-En móvil la pantalla partida pasa a pestañas "Cliente / CRM" con un indicador de cambios nuevos en la otra.
+- **Izquierda:** marco de celular **genérico** (forma redondeada e isla superior, sin diseño ni marca de
+  Apple). Encabezado con el nombre de la clínica y "en línea", burbujas del paciente y de la clínica,
+  indicador "escribiendo…", campo de texto y botón enviar.
+- **Derecha:** CRM con distribución de **chat de escritorio** (lista de chats a la izquierda, conversación
+  al centro), más la ficha a la derecha y el embudo abajo. Se toma la distribución, no la marca: colores
+  del sitio (claro/oscuro), sin el verde ni el logo de WhatsApp.
+- Lista de chats: nombre, último mensaje y etiqueta de intención (reclamo urgente en rojo, guardrail en
+  amarillo, el resto neutro). En pantalla partida el chat del visitante ("Tú (paciente)") va primero; los
+  pacientes guionados quedan visibles como contexto.
+- Ficha: cada dato con su origen (`regla` o `IA afinó`); etapa con menú accesible.
+- Barra superior: elección de modo, estado de la IA local y botón para activarla; debajo, el aviso de
+  salud fijo.
+- **Modo paciente:** solo el celular, centrado, con un botón "Ver lo que vio la clínica" que muestra la
+  ficha. **Modo ejecutivo:** solo el CRM a todo el ancho. **Móvil:** la pantalla partida pasa a pestañas
+  "Paciente / CRM" con un indicador de cambios nuevos en la otra.
 
 ### Integración en el sitio
 
